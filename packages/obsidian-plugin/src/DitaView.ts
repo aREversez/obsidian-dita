@@ -688,7 +688,15 @@ export class DitaView extends TextFileView implements HoverParent {
     try {
       do {
         this.renderAgain = false;
-        this.renderOnce();
+        try {
+          this.renderOnce();
+        } catch (e) {
+          // Rendering touches the core renderer, the page's DOM and the
+          // profiling panel; a failure in any of them must not leave an
+          // unhandled rejection behind or a page that silently stops updating.
+          console.error('DITA Viewer: render failed', e);
+          this.showError(`DITA Viewer could not render this file: ${e instanceof Error ? e.message : String(e)}`);
+        }
       } while (this.renderAgain);
     } finally {
       this.rendering = false;
