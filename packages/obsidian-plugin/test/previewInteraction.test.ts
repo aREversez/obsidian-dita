@@ -11,7 +11,9 @@ import { PreviewInteraction } from '../src/previewInteraction';
 import type { PreviewInteractionHost } from '../src/previewInteraction';
 import type { SiteNav } from '../src/siteNav';
 import type { SourceNavigation } from '../src/sourceNavigation';
+import type { SourceEditor } from '../src/sourceEditor';
 import type { ViewMode } from '../src/viewMode';
+import { MenuItem, openedMenus } from './obsidianStub';
 
 const ROOT = join('/', 'vault');
 const MAP = 'maps/book.ditamap';
@@ -136,5 +138,59 @@ describe('a link outside the site view', () => {
       assert.deepEqual(s.turned, [], mode);
       assert.deepEqual(s.opened, [{ path: 'topics/b.dita', newLeaf: false }], mode);
     }
+  });
+});
+
+describe('the preview context menu', () => {
+  /** An element in the page that carries its source line. */
+  const stamped = (attrs: Record<string, string>) => ({
+    getAttribute: (name: string) => attrs[name] ?? null,
+  });
+
+  function menuScene(mode: ViewMode) {
+    const revealed: Array<[number, number]> = [];
+    const host: PreviewInteractionHost = {
+      app: {} as unknown as App,
+      file: () => ({ path: 'topics/a.dita' }) as unknown as TFile,
+      mode: () => mode,
+      vaultRoot: () => ROOT,
+      body: () => undefined,
+      shadow: () => undefined,
+      host: () => undefined,
+      container: () => undefined,
+      scroller: () => undefined,
+      editor: () => ({ reveal: (line: number, col: number) => revealed.push([line, col]) }) as unknown as SourceEditor,
+      site: () => undefined,
+      nav: () => ({}) as unknown as SourceNavigation,
+      setPreviewScroll: () => {},
+      quietSync: () => {},
+      goBack: () => {},
+      backMode: () => undefined,
+    };
+    const interaction = new PreviewInteraction(host);
+    /** Right-click a target; the menu it opened, as its items. */
+    const open = (target: unknown): MenuItem[] => {
+      openedMenus.length = 0;
+      interaction.onContextMenu({ target, preventDefault: () => {}, clientX: 4, clientY: 8 } as unknown as MouseEvent);
+      return openedMenus[0].items;
+    };
+    return { revealed, open };
+  }
+
+  const titles = (items: MenuItem[]): string[] => items.map((item) => item.title);
+
+  it('offers to reveal a topic in split view, at the line the element carries', () => {
+    const s = menuScene('split');
+    const target = { closest: (selector: string) => (selector === '[data-line]' ? stamped({ 'data-line': '12', 'data-start-col': '4' }) : null) };
+    const items = s.open(target);
+    assert.ok(titles(items).includes('Reveal in source'));
+    items.find((item) => item.title === 'Reveal in source')?.click?.();
+    assert.deepEqual(s.revealed, [[12, 4]]);
+  });
+
+  it('offers nothing to reveal when the source is not on screen', () => {
+    const s = menuScene('reading');
+    const target = { closest: (selector: string) => (selector === '[data-line]' ? stamped({ 'data-line': '12' }) : null) };
+    assert.deepEqual(titles(s.open(target)), ['Copy', 'Select all']);
   });
 });

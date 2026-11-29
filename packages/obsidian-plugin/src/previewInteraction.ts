@@ -169,6 +169,20 @@ export class PreviewInteraction {
           .onClick(() => nav.revealBookSection(bookSection, target)),
       );
       menu.addSeparator();
+    } else if (this.host.mode() === 'split') {
+      // A plain topic in split view: the jump a click makes, offered where the
+      // reader right-clicked (a click would move the caret but a reader who is
+      // selecting text cannot click without losing the selection).
+      const stamped = target?.closest('[data-line]');
+      if (stamped) {
+        menu.addItem((item) =>
+          item
+            .setTitle('Reveal in source')
+            .setIcon('code')
+            .onClick(() => this.revealLine(stamped)),
+        );
+        menu.addSeparator();
+      }
     }
     menu.addItem((item) => item.setTitle('Copy').setIcon('copy').setDisabled(!hasSelection).onClick(() => void this.copySelection()));
     menu.addItem((item) => item.setTitle('Select all').setIcon('text-select').onClick(() => this.selectAll()));
@@ -321,7 +335,11 @@ export class PreviewInteraction {
     const owner = this.host.host()?.ownerDocument;
     if (owner?.getSelection()?.isCollapsed === false) return; // the user is selecting text
     const el = (evt.target as Element | null)?.closest('[data-line]');
-    if (!el) return;
+    if (el) this.revealLine(el);
+  }
+
+  /** Put the editor's caret on the line an element stamped with its source starts at. */
+  private revealLine(el: Element): void {
     const line = Number(el.getAttribute('data-line'));
     const col = Number(el.getAttribute('data-start-col') ?? 0);
     if (!Number.isFinite(line)) return;
