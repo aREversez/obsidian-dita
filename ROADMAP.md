@@ -111,7 +111,7 @@ values is unticked; this one follows DITA-OT (every value of one attribute).
 - [x] Version and `manifest.json` hygiene (one manifest at the repo root,
       `versions.json`, `npm run release:check`), release workflow that attaches
       `main.js`, `manifest.json`, `styles.css` (`.github/workflows/release.yml`).
-      Tags `0.1.0` to `0.2.2` are pushed. The workflow also attests build
+      Tags `0.1.0` to `0.2.3` are pushed. The workflow also attests build
       provenance for the three files (`gh attestation verify`).
 - [x] BRAT install and the desktop-only note are in the README.
 - [x] README screenshot, and the community plugin directory's review findings.
@@ -168,7 +168,7 @@ values is unticked; this one follows DITA-OT (every value of one attribute).
         of them.
   - [x] Publish 0.2.0, which exports the remaining 61 (`src/index.ts`, pinned
         by `test/publicApi.test.ts`).
-  - [x] In the extension: depend on the package (pinned; 0.2.2 now), replace its
+  - [x] In the extension: depend on the package (pinned; 0.4.0 now), replace its
         imports of the copied modules, delete the copies, and adjust its
         build and tests.
 

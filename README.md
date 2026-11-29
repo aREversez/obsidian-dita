@@ -278,12 +278,20 @@ integrity included), then rebuild:
 
 ```
 npm install @dita-viewer/core@<version> -w obsidian-dita --save-exact
-npm run release:prepare   # rebuilds and syncs the root main.js
+npm run typecheck -w obsidian-dita   # API changes surface here first
+npm run release:prepare              # rebuilds and syncs the root main.js
 npm run verify
 ```
 
 Without `--save-exact` npm writes `^<version>`, which would let a later install
 pick up a newer core than the one that was tested.
+
+A core release can also change what the preview looks like without changing a
+single type: the sheet it ships (`styles/dita-content.css`) may read colour
+tokens the theme adapter has to derive. Read that file's diff, and run the
+theme test -- it fails until every token of a coloured family the sheet reads
+(`--color-note-*`, `--color-profiling-*`, `--color-comment-*`, ...) is mapped in
+`packages/obsidian-plugin/src/theme/obsidian-adapter.css`.
 
 ## Development
 
