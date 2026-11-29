@@ -130,6 +130,10 @@ const stub: Record<string, unknown> = {
   },
   /** The vault path form of a path: forward slashes. */
   normalizePath: (path: string): string => path.replace(/\\/g, '/'),
+  /** An icon is an Obsidian font glyph; a test only needs the call to land somewhere. */
+  setIcon: (el: HTMLElement, icon: string): void => {
+    el.setAttribute('data-icon', icon);
+  },
   Platform: { isMacOS: false, isMobile: false, isDesktop: true },
   /** SiteNav formats its landmark labels with the current locale. */
   moment: Object.assign((): string => '', { locale: (): string => 'en' }),

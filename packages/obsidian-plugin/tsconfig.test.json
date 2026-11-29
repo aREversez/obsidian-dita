@@ -18,7 +18,6 @@
   "include": [
     "test/**/*",
     "src/types.d.ts",
-    "src/types.d.ts",
     "src/renderFile.ts",
     "src/roleLabels.ts",
     "src/mapScope.ts",
@@ -33,7 +32,6 @@
     "src/profileController.ts",
     "src/pickers.ts",
     "src/profilePanel.ts",
-    "src/profileLabels.ts",
     "src/debounce.ts",
     "src/sourceDiagnostics.ts",
     "src/references.ts",
@@ -47,6 +45,11 @@
     "src/outlinePatch.ts",
     "src/lineEndings.ts",
     "src/textSearch.ts",
-    "src/linkTarget.ts"
+    "src/linkTarget.ts",
+    "src/ditaExtension.ts",
+    "src/previewFind.ts",
+    "src/ditaEmbed.ts",
+    "src/renderedHtml.ts",
+    "src/previewSheets.ts"
   ]
 }
