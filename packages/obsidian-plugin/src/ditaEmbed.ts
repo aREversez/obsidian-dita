@@ -15,6 +15,7 @@ import { splitRefFragment } from '@dita-viewer/core';
 import { isExternalHref, resolveLinkTarget } from './linkTarget';
 import { getSheets } from './previewSheets';
 import { renderDitaFile, renderDitamapFile } from './renderFile';
+import type { RenderFileResult } from './renderFile';
 import { setRenderedHtml } from './renderedHtml';
 
 /** What Obsidian hands an embed creator. */
@@ -81,11 +82,21 @@ export class DitaEmbed extends Component {
     }
     const vaultRoot = adapter.getBasePath();
     const absPath = join(vaultRoot, this.file.path);
-    const xml = await app.vault.cachedRead(this.file);
     const isMap = this.file.extension === 'ditamap';
-    const result = isMap
-      ? renderDitamapFile({ xml, absPath, vaultRoot, uiLanguage: moment.locale() })
-      : renderDitaFile({ xml, absPath, vaultRoot, toResourceUrl: (rel) => adapter.getResourcePath(normalizePath(rel)), uiLanguage: moment.locale() });
+    let result: RenderFileResult;
+    try {
+      // The file may be gone between the link and the popover (a rename, a
+      // delete): the read rejects, and an unhandled rejection would leave the
+      // popover empty with no word of why.
+      const xml = await app.vault.cachedRead(this.file);
+      result = isMap
+        ? renderDitamapFile({ xml, absPath, vaultRoot, uiLanguage: moment.locale() })
+        : renderDitaFile({ xml, absPath, vaultRoot, toResourceUrl: (rel) => adapter.getResourcePath(normalizePath(rel)), uiLanguage: moment.locale() });
+    } catch (e) {
+      const why = e instanceof Error ? e.message : String(e);
+      containerEl.createDiv({ cls: 'dita-embed-error', text: `Could not read ${this.file.path}: ${why}` });
+      return;
+    }
     if (result.error !== undefined) {
       containerEl.createDiv({ cls: 'dita-embed-error', text: result.error });
       return;
