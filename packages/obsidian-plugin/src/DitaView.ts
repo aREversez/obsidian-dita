@@ -4,13 +4,13 @@ import { collectDiagnostics } from '@dita-viewer/core';
 import { renderBookFile, renderDitaFile, renderDitamapFile, renderSiteFile } from './renderFile';
 import type { RenderFileResult } from './renderFile';
 import { SettingsProvider, defaultModeFor } from './settings';
-import { MODE_ICONS, MODE_LABELS, ViewMode, modesFor, panesFor, parseViewMode, planModeChange, toggleMode } from './viewMode';
+import { MODE_ICONS, MODE_LABELS, ViewMode, modesFor, panesFor, planModeChange, toggleMode } from './viewMode';
 import { SourceEditor, createSourceEditor } from './sourceEditor';
 import { createCompletionEnv } from './completionEnv';
 import { ditaCompletionSource } from './completionSource';
 import { ScrollSync } from './scrollSync';
 import { SiteNav } from './siteNav';
-import { sitePageFromState, sitePageToState } from './siteState';
+import { decodeViewState, encodeViewState } from './viewState';
 import { ProfileController } from './profileController';
 import { HoverPreview } from './hoverPreview';
 import { SourceNavigation } from './sourceNavigation';
@@ -484,29 +484,30 @@ export class DitaView extends TextFileView implements HoverParent {
   }
 
   getState(): Record<string, unknown> {
-    const state: Record<string, unknown> = { ...super.getState(), mode: this.mode };
-    // A pane with no filter saves nothing extra.
-    if (!this.profiling.isDefault) state.profiling = this.profiling.state;
-    // The page of a map's site, so a restart comes back to it, not the first page.
-    const root = this.vaultRoot();
-    const page = this.site?.current ?? this.pendingSitePage?.page;
-    const saved = root && page ? sitePageToState(root, page) : undefined;
-    if (saved) state.sitePage = saved;
-    return state;
+    // The base state names the file; the view adds its own fields (rules in viewState.ts).
+    return {
+      ...super.getState(),
+      ...encodeViewState({
+        mode: this.mode,
+        profilingIsDefault: this.profiling.isDefault,
+        profilingState: this.profiling.state,
+        // The page of a map's site, so a restart comes back to it, not the first one.
+        sitePageAbs: this.site?.current ?? this.pendingSitePage?.page,
+        vaultRoot: this.vaultRoot(),
+      }),
+    };
   }
 
   async setState(state: unknown, result: ViewStateResult): Promise<void> {
-    const saved = state as { mode?: unknown; profiling?: unknown; sitePage?: unknown; file?: unknown } | null;
-    this.mode = parseViewMode(saved?.mode, this.mode);
-    const root = this.vaultRoot();
-    const page = root ? sitePageFromState(root, saved?.sitePage) : undefined;
-    if (page && typeof saved?.file === 'string') {
-      this.pendingSitePage = { page, file: saved.file };
+    const saved = decodeViewState(state, this.mode, this.vaultRoot());
+    this.mode = saved.mode;
+    if (saved.pendingSitePage) {
+      this.pendingSitePage = saved.pendingSitePage;
       // The file that is already open gets no load, and so no setViewData to take it.
-      if (this.file?.path === saved.file) this.takeSitePage();
+      if (this.file?.path === saved.pendingSitePage.file) this.takeSitePage();
     }
     // Like the mode, the filter stays with the pane when the state names none.
-    if (saved && 'profiling' in saved) this.profiling.restore(saved.profiling);
+    if (saved.restoreProfiling) this.profiling.restore(saved.profiling);
     if (this.container) this.applyMode();
     await super.setState(state, result);
   }
