@@ -38,6 +38,17 @@ describe('theme contract', () => {
     const stray = Object.keys(hostDecls).filter((n) => n.startsWith('--dita-') && !known.has(n) && !hooks.test(n));
     assert.deepEqual(stray, []);
   });
+
+  it('adapter derives every coloured family the core stylesheet falls back on', () => {
+    // For these families the core sheet carries its own light/dark palette, so
+    // a token the adapter forgets does not fail loudly: the preview silently
+    // takes a colour from a palette that belongs to neither theme. That is how
+    // the comment/draft-comment/ref-error families of core 0.4 went unmapped.
+    const families = /^--color-(note|warning|danger|important|tip|profiling|indexterm|comment|draft-comment|ref-error)-/;
+    const read = new Set(stripComments(coreCss).match(/var\((--color-[\w-]+)/g)?.map((m) => m.slice(4)) ?? []);
+    const missing = [...read].filter((t) => families.test(t) && !(t in hostDecls));
+    assert.deepEqual(missing, [], `adapter does not derive: ${missing.join(', ')}`);
+  });
 });
 
 describe('derived colours hold up across theme archetypes', () => {
@@ -82,6 +93,24 @@ describe('derived colours hold up across theme archetypes', () => {
       it('index chip text is legible on the chip', () => {
         const ratio = contrast(color('--color-indexterm-chip-text'), color('--color-indexterm-chip-bg'));
         assert.ok(ratio >= floor, ratio.toFixed(2));
+      });
+
+      for (const [label, bgToken, fgToken] of [
+        ['draft comment', '--color-draft-comment-bg', '--color-draft-comment-text'],
+        ['broken-reference hint', '--color-ref-error-bg', '--color-ref-error-fg'],
+      ] as const) {
+        it(`text stays legible on the ${label} background`, () => {
+          const ratio = contrast(color(fgToken), color(bgToken));
+          assert.ok(ratio >= floor, `${label}: ${ratio.toFixed(2)} < ${floor.toFixed(2)}`);
+        });
+      }
+
+      it('a comment stays quieter than body text and still readable', () => {
+        const onPage = contrast(color('--dita-fg-muted'), bg);
+        const onComment = contrast(color('--color-comment-text'), color('--color-comment-bg'));
+        const mutedFloor = Math.min(MIN_TEXT, onPage * 0.85);
+        assert.ok(onComment >= mutedFloor, `${onComment.toFixed(2)} < ${mutedFloor.toFixed(2)} (page ${onPage.toFixed(2)})`);
+        assert.ok(onComment <= pageContrast, 'a comment must not shout louder than the page');
       });
 
       it('muted text on the note background keeps its contrast (AA, or 85% of the page value if the theme is below AA)', () => {
