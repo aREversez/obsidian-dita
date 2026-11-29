@@ -13,6 +13,7 @@ import {
   buildKeySpaceForDocument,
   collectIds,
   collectReferenceableFiles,
+  createKeyScopeIndex,
   decodeHrefPart,
   toRelativeHref,
 } from '@dita-viewer/core';
@@ -81,7 +82,7 @@ export function createCompletionEnv(input: CompletionEnvInput): PluginCompletion
       try {
         return buildKeySpaceForDocument(absPath, { root: vaultRoot, onError: () => undefined });
       } catch {
-        return { keys: new Map<string, string>(), defs: new Map(), files: [], status: 'none' };
+        return { keys: new Map<string, string>(), defs: new Map(), scopes: createKeyScopeIndex(), files: [], status: 'none' };
       }
     });
 
