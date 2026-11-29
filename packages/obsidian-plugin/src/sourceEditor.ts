@@ -10,8 +10,8 @@
 // here, every one is an Obsidian variable (--code-*, --text-*, --background-*,
 // --font-monospace), so the editor changes with the theme.
 
-import { Annotation, EditorState, Extension, RangeSet, RangeSetBuilder, StateEffect, StateField } from '@codemirror/state';
-import { Decoration, EditorView, GutterMarker, ViewPlugin, ViewUpdate, drawSelection, gutter, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers } from '@codemirror/view';
+import { Annotation, EditorState, Extension } from '@codemirror/state';
+import { Decoration, EditorView, ViewPlugin, ViewUpdate, drawSelection, gutter, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers } from '@codemirror/view';
 import { bracketMatching, HighlightStyle, indentUnit, syntaxHighlighting } from '@codemirror/language';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { CompletionSource, autocompletion, closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
@@ -20,6 +20,7 @@ import { tags as t } from '@lezer/highlight';
 import { xml } from '@codemirror/lang-xml';
 import { minimalReplacement } from './textDiff';
 import { ProblemRange } from './sourceDiagnostics';
+import { ProblemDot, problemMarks, problemMarkers, problems, setProblems } from './sourceProblems';
 import { SourceReference, referenceAt } from './references';
 
 export interface SourceEditorOptions {
@@ -63,14 +64,13 @@ export interface SourceEditor {
 const external = Annotation.define<boolean>();
 
 // ── diagnostics ──
-// Problems arrive from outside the editor (they read other files), so they
-// travel through a state field: the field holds the last set, decorations and
-// gutter dots derive from it, and one effect replaces the whole set.
+// The problems themselves are editor state, in sourceProblems.ts: they arrive
+// from outside the editor, so they have to be moved through every edit. What
+// is left here is the drawing -- a wavy underline and a gutter dot, both built
+// from that state -- and the scanner that produces it once typing pauses.
 
 /** How long the editor waits after the last keystroke before re-checking. */
 const PROBLEM_DELAY_MS = 600;
-
-const setProblems = StateEffect.define<readonly ProblemRange[]>();
 
 /** Runs the check over the current text. Undefined when the view is gone or the check failed. */
 function checkSource(view: EditorView, lint: (text: string) => readonly ProblemRange[]): readonly ProblemRange[] | undefined {
@@ -84,71 +84,18 @@ function checkSource(view: EditorView, lint: (text: string) => readonly ProblemR
   }
 }
 
-const problems = StateField.define<readonly ProblemRange[]>({
-  create: () => [],
-  update(value, tr) {
-    for (const effect of tr.effects) if (effect.is(setProblems)) return effect.value;
-    // Until the scanner catches up, keep each squiggle over the text it was
-    // about: an edit above a problem must move it, not paint the line above.
-    if (tr.docChanged) {
-      return value.flatMap((p) => {
-        const from = tr.changes.mapPos(p.from, 1);
-        const to = tr.changes.mapPos(p.to, -1);
-        return from < to ? [{ ...p, from, to }] : [];
-      });
-    }
-    return value;
-  },
-});
-
 /** Wavy underline under each problem, with the message as its native tooltip. */
 const problemDecorations = EditorView.decorations.compute([problems], (state) => {
-  const ranges = state.field(problems).flatMap((p) => {
-    // The document may have shrunk since the problems arrived; a range past
-    // its end would be rejected when the set is applied.
-    const from = Math.min(p.from, state.doc.length);
-    const to = Math.min(p.to, state.doc.length);
-    if (from >= to) return [];
-    return [
+  return Decoration.set(
+    problemMarks(state).map((mark) =>
       Decoration.mark({
-        class: p.severity === 'error' ? 'cm-dita-problem-error' : 'cm-dita-problem-warning',
-        attributes: { title: p.message },
-      }).range(from, to),
-    ];
-  });
-  return Decoration.set(ranges, true);
+        class: mark.severity === 'error' ? 'cm-dita-problem-error' : 'cm-dita-problem-warning',
+        attributes: { title: mark.message },
+      }).range(mark.from, mark.to),
+    ),
+    true,
+  );
 });
-
-class ProblemDot extends GutterMarker {
-  constructor(private readonly severity: ProblemRange['severity']) {
-    super();
-  }
-
-  override eq(other: GutterMarker): boolean {
-    return other instanceof ProblemDot && other.severity === this.severity;
-  }
-
-  override toDOM(): Node {
-    return createSpan({
-      cls: `cm-dita-problem-dot cm-dita-problem-dot-${this.severity}`,
-      title: this.severity === 'error' ? 'Error' : 'Warning',
-    });
-  }
-}
-
-/** One dot per line that has a problem; an error wins over a warning on the same line. */
-function problemMarkers(state: EditorState): RangeSet<GutterMarker> {
-  const builder = new RangeSetBuilder<GutterMarker>();
-  const byLine = new Map<number, ProblemRange['severity']>();
-  for (const problem of state.field(problems)) {
-    const from = state.doc.lineAt(Math.min(problem.from, state.doc.length)).from;
-    if (byLine.get(from) !== 'error') byLine.set(from, problem.severity);
-  }
-  for (const [from, severity] of [...byLine].sort((a, b) => a[0] - b[0])) {
-    builder.add(from, from, new ProblemDot(severity));
-  }
-  return builder.finish();
-}
 
 /**
  * The dots sit in a gutter of their own, left of the line numbers. Putting the
