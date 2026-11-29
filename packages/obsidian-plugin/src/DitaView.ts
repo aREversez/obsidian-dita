@@ -3,7 +3,7 @@ import { join } from 'path';
 import { collectDiagnostics } from '@dita-viewer/core';
 import { renderBookFile, renderDitaFile, renderDitamapFile, renderSiteFile } from './renderFile';
 import type { RenderFileResult } from './renderFile';
-import { SettingsProvider } from './settings';
+import { SettingsProvider, defaultModeFor } from './settings';
 import { MODE_ICONS, MODE_LABELS, ViewMode, modesFor, panesFor, parseViewMode, previewKindFor, toggleMode } from './viewMode';
 import { SourceEditor, createSourceEditor } from './sourceEditor';
 import { createCompletionEnv } from './completionEnv';
@@ -16,7 +16,7 @@ import { HoverPreview } from './hoverPreview';
 import { SourceNavigation } from './sourceNavigation';
 import { PreviewInteraction } from './previewInteraction';
 import { HOVER_SOURCE } from './hoverSource';
-import { Debounced, debounce } from './debounce';
+import { Debounced, debounce, schedulerFor } from './debounce';
 import { ProblemRange, problemRanges } from './sourceDiagnostics';
 import { createIdReader } from './fileIds';
 import { detectEol, toLf, withEol } from './lineEndings';
@@ -118,8 +118,19 @@ export class DitaView extends TextFileView implements HoverParent {
   constructor(leaf: WorkspaceLeaf, private readonly plugin: SettingsProvider) {
     super(leaf);
     this.mode = plugin.settings.defaultMode;
-    this.scheduleRender = debounce(() => void this.render(), () => this.plugin.settings.previewDelayMs);
-    this.scheduleOutlineRefresh = debounce(() => refreshOutlines(this.app, this.file), () => this.plugin.settings.previewDelayMs);
+    // Timers belong to the window this pane is in: a popout has its own.
+    const scheduler = schedulerFor(() => this.containerEl?.win ?? window);
+    this.scheduleRender = debounce(() => void this.render(), () => this.plugin.settings.previewDelayMs, scheduler);
+    this.scheduleOutlineRefresh = debounce(
+      () => {
+        // A map's own keydefs feed every document that reads it; the key space
+        // cached for this pane must not outlive the edit that changed them.
+        if (this.isMapFile()) this.envCache = undefined;
+        refreshOutlines(this.app, this.file);
+      },
+      () => this.plugin.settings.previewDelayMs,
+      scheduler,
+    );
     this.profiling = new ProfileController({
       app: this.app,
       body: () => this.body,
@@ -216,6 +227,8 @@ export class DitaView extends TextFileView implements HoverParent {
   // ── lifecycle ──
 
   async onOpen(): Promise<void> {
+    // The default mode may be a map's site or book view; a topic has neither.
+    this.mode = defaultModeFor(this.mode, this.isMapFile());
     // The pane is ours from edge to edge: Obsidian gives .view-content padding
     // and a scrollbar of its own (it turns both off for markdown views), and
     // the preview scrolls itself. Left alone, that is a second scrollbar beside
@@ -245,6 +258,7 @@ export class DitaView extends TextFileView implements HoverParent {
       mode: () => this.mode,
       nextFrame: (cb) => this.nextFrame(cb),
       cancelFrame: (id) => this.containerEl.win.cancelAnimationFrame(id),
+      now: () => this.containerEl.win.performance.now(),
     });
     this.shadow.addEventListener('click', (evt) => this.interact.onClick(evt as MouseEvent));
     this.shadow.addEventListener('contextmenu', (evt) => this.interact.onContextMenu(evt as MouseEvent));
@@ -367,6 +381,9 @@ export class DitaView extends TextFileView implements HoverParent {
 
   setViewData(data: string, clear: boolean): void {
     this.data = data;
+    // The text on disk (or another file in this leaf) is new: keys and ids read
+    // from the vault are checked again rather than served from the brief cache.
+    this.envCache = undefined;
     // Whatever the file uses, so a save writes it back the same way.
     this.eol = detectEol(data);
     // A leaf can be re-used for another file: a topic has no site or book view.
