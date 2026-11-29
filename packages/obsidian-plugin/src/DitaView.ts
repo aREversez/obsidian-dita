@@ -19,6 +19,7 @@ import { HOVER_SOURCE } from './hoverSource';
 import { Debounced, debounce, schedulerFor } from './debounce';
 import { ProblemRange, problemRanges } from './sourceDiagnostics';
 import { createIdReader } from './fileIds';
+import { isDitaExtension, isMapExtension } from './ditaExtension';
 import { detectEol, toLf, withEol } from './lineEndings';
 import type { Eol } from './lineEndings';
 import { markActiveHeading, refreshOutlines } from './outlinePatch';
@@ -213,7 +214,7 @@ export class DitaView extends TextFileView implements HoverParent {
 
   /** True for a .ditamap, the only file that has site or book view. */
   isMapFile(): boolean {
-    return this.file?.extension.toLowerCase() === 'ditamap';
+    return isMapExtension(this.file?.extension ?? '');
   }
 
   getIcon(): string {
@@ -221,7 +222,7 @@ export class DitaView extends TextFileView implements HoverParent {
   }
 
   canAcceptExtension(extension: string): boolean {
-    return extension === 'dita' || extension === 'ditamap';
+    return isDitaExtension(extension);
   }
 
   // ── lifecycle ──
@@ -337,7 +338,7 @@ export class DitaView extends TextFileView implements HoverParent {
       const vaultRoot = adapter.getBasePath();
       this.envCache = {
         path: file.path,
-        env: createCompletionEnv({ absPath: join(vaultRoot, file.path), vaultRoot, isMap: file.extension === 'ditamap' }),
+        env: createCompletionEnv({ absPath: join(vaultRoot, file.path), vaultRoot, isMap: isMapExtension(file.extension) }),
       };
     }
     return this.envCache.env;

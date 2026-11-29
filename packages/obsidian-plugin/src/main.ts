@@ -6,6 +6,7 @@ import { DitaSettingTab } from './settingsTab';
 import { MODE_LABELS, VIEW_MODES, modesFor } from './viewMode';
 import { DitaFileSwitcher, SnippetPicker } from './pickers';
 import { mapMayAffect } from './mapScope';
+import { isDitaPath, isMapPath } from './ditaExtension';
 import { registerDitaEmbed } from './ditaEmbed';
 import { HeadingTracker, OutlineHeading } from './outlineHeadings';
 import { installOutlinePatch, pickOutlineLeaf } from './outlinePatch';
@@ -213,12 +214,4 @@ export default class DitaViewerPlugin extends Plugin implements SettingsProvider
       if (affected) void view.refresh();
     });
   }
-}
-
-function isMapPath(path: string): boolean {
-  return /\.ditamap$/i.test(path);
-}
-
-function isDitaPath(path: string): boolean {
-  return /\.dita(map)?$/i.test(path);
 }

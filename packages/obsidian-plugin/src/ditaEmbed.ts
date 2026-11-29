@@ -13,6 +13,7 @@ import { App, Component, FileSystemAdapter, Keymap, TFile, moment, normalizePath
 import { join } from 'path';
 import { splitRefFragment } from '@dita-viewer/core';
 import { isExternalHref, resolveLinkTarget } from './linkTarget';
+import { DITA_EXTENSIONS, isMapExtension } from './ditaExtension';
 import { getSheets } from './previewSheets';
 import { renderDitaFile, renderDitamapFile } from './renderFile';
 import type { RenderFileResult } from './renderFile';
@@ -34,7 +35,7 @@ interface EmbedRegistry {
   unregisterExtensions(exts: string[]): void;
 }
 
-const EXTENSIONS = ['dita', 'ditamap'];
+const EXTENSIONS = DITA_EXTENSIONS;
 
 /** Register the embed for DITA files. Returns the function that removes it. */
 export function registerDitaEmbed(app: App): () => void {
@@ -82,7 +83,7 @@ export class DitaEmbed extends Component {
     }
     const vaultRoot = adapter.getBasePath();
     const absPath = join(vaultRoot, this.file.path);
-    const isMap = this.file.extension === 'ditamap';
+    const isMap = isMapExtension(this.file.extension);
     let result: RenderFileResult;
     try {
       // The file may be gone between the link and the popover (a rename, a
