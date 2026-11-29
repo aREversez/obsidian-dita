@@ -8,7 +8,7 @@
 
 import { readFileSync, readdirSync } from 'fs';
 import { isAbsolute, join, relative, resolve, sep } from 'path';
-import { parseDitaval } from '@dita-viewer/core';
+import { isExcluded, parseDitaval, profileValuesOfKeys } from '@dita-viewer/core';
 import type { Ditaval, ProfileFilter } from '@dita-viewer/core';
 
 export interface ProfileState {
@@ -101,6 +101,15 @@ export function loadDitaval(absPath: string): LoadedDitaval {
 export function buildFilter(ditaval: Ditaval | undefined, hidden: readonly string[]): ProfileFilter | undefined {
   if (!ditaval && hidden.length === 0) return undefined;
   return { ditaval, hidden: new Set(hidden) };
+}
+
+/**
+ * Whether an element stays off the page: its `data-profile-keys` string (what
+ * the renderer stamps on every profiled element) judged against the filter.
+ * No DOM, so what the page hides can be checked on the rendered HTML alone.
+ */
+export function isProfiledOut(keys: string, filter: ProfileFilter | undefined): boolean {
+  return isExcluded(profileValuesOfKeys(keys), filter);
 }
 
 /** Directory names the search never enters: not documents, and potentially huge. */

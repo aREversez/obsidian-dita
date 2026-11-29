@@ -14,7 +14,7 @@
 // through the host.
 
 import { App, FileSystemAdapter, Notice } from 'obsidian';
-import { isExcluded, profileGroups, profileValuesOfKeys } from '@dita-viewer/core';
+import { profileGroups, profileValuesOfKeys } from '@dita-viewer/core';
 import type { Ditaval, ProfileFilter, ProfileGroup } from '@dita-viewer/core';
 import { DitavalPicker } from './pickers';
 import { ProfilePanel } from './profilePanel';
@@ -24,6 +24,7 @@ import {
   ProfileState,
   buildFilter,
   isDefaultProfileState,
+  isProfiledOut,
   listDitavalFiles,
   loadDitaval,
   normalizeProfileState,
@@ -147,7 +148,7 @@ export class ProfileController {
       const keys = el.getAttribute('data-profile-keys') ?? '';
       let out = verdicts.get(keys);
       if (out === undefined) {
-        out = isExcluded(profileValuesOfKeys(keys), filter);
+        out = isProfiledOut(keys, filter);
         verdicts.set(keys, out);
       }
       el.classList.toggle('profile-filtered-out', out);
