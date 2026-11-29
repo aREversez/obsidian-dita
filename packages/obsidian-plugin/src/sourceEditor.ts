@@ -56,8 +56,6 @@ export interface SourceEditor {
   focus(): void;
   /** Open the editor's find panel. */
   openSearch(): void;
-  /** Open the editor's find panel. */
-  openSearch(): void;
   destroy(): void;
 }
 
