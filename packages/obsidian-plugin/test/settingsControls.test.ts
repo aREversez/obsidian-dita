@@ -48,4 +48,15 @@ describe('declarative settings', () => {
     assert.equal(s.previewDelayMs, PREVIEW_DELAY_RANGE.max);
     assert.equal(applyControlValue(s, 'other', 1), false);
   });
+
+  it('reports no change when the control hands back the value it already has', () => {
+    const s = { ...DEFAULT_SETTINGS };
+    // A slider that was dragged and put back, or a dropdown re-picking the
+    // current mode: nothing to write to data.json.
+    assert.equal(applyControlValue(s, 'defaultMode', s.defaultMode), false);
+    assert.equal(applyControlValue(s, 'previewDelayMs', s.previewDelayMs), false);
+    // A value that only clamps to what is already there is no change either.
+    s.previewDelayMs = PREVIEW_DELAY_RANGE.max;
+    assert.equal(applyControlValue(s, 'previewDelayMs', PREVIEW_DELAY_RANGE.max + 1000), false);
+  });
 });

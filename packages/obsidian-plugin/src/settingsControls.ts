@@ -49,13 +49,16 @@ export function readControlValue(settings: DitaSettings, key: string): unknown {
 /**
  * Set one setting from a control's value. A value the setting does not accept
  * (an unknown mode, text where a number belongs) leaves the settings as they
- * were; an out-of-range delay is clamped. Returns whether the settings changed
- * hands, so the caller knows to save.
+ * were; an out-of-range delay is clamped. Returns whether the settings changed,
+ * so the caller knows to save: a slider dragged back to where it started, or a
+ * dropdown re-picking the current mode, is not a change worth writing.
  */
 export function applyControlValue(settings: DitaSettings, key: string, value: unknown): boolean {
   if (key !== 'defaultMode' && key !== 'previewDelayMs') return false;
   if (key === 'defaultMode' && !isViewMode(value)) return false;
   if (key === 'previewDelayMs' && !(typeof value === 'number' && Number.isFinite(value))) return false;
-  Object.assign(settings, normalizeSettings({ ...settings, [key]: value }));
+  const next = normalizeSettings({ ...settings, [key]: value });
+  if (next.defaultMode === settings.defaultMode && next.previewDelayMs === settings.previewDelayMs) return false;
+  Object.assign(settings, next);
   return true;
 }
