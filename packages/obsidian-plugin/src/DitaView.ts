@@ -4,7 +4,7 @@ import { collectDiagnostics } from '@dita-viewer/core';
 import { renderBookFile, renderDitaFile, renderDitamapFile, renderSiteFile } from './renderFile';
 import type { RenderFileResult } from './renderFile';
 import { SettingsProvider, defaultModeFor } from './settings';
-import { MODE_ICONS, MODE_LABELS, ViewMode, modesFor, panesFor, parseViewMode, previewKindFor, toggleMode } from './viewMode';
+import { MODE_ICONS, MODE_LABELS, ViewMode, modesFor, panesFor, parseViewMode, planModeChange, toggleMode } from './viewMode';
 import { SourceEditor, createSourceEditor } from './sourceEditor';
 import { createCompletionEnv } from './completionEnv';
 import { ditaCompletionSource } from './completionSource';
@@ -20,6 +20,7 @@ import { Debounced, debounce, schedulerFor } from './debounce';
 import { ProblemRange, problemRanges } from './sourceDiagnostics';
 import { createIdReader } from './fileIds';
 import { isDitaExtension, isMapExtension } from './ditaExtension';
+import { createRenderLoop } from './renderLoop';
 import { detectEol, toLf, withEol } from './lineEndings';
 import type { Eol } from './lineEndings';
 import { markActiveHeading, refreshOutlines } from './outlinePatch';
@@ -76,8 +77,17 @@ export class DitaView extends TextFileView implements HoverParent {
   private dependencies = new Set<string>();
   /** Files the last diagnostics run read (reference targets, key maps). */
   private lintDependencies = new Set<string>();
-  private rendering = false;
-  private renderAgain = false;
+  /** Renders are serial, and a burst of changes collapses into one trailing render (renderLoop.ts). */
+  private readonly renders = createRenderLoop(
+    () => this.renderOnce(),
+    (error) => {
+      // Rendering touches the core renderer, the page's DOM and the profiling
+      // panel; a failure in any of them must not leave an unhandled rejection
+      // behind or a page that silently stops updating.
+      console.error('DITA Viewer: render failed', error);
+      this.showError(`DITA Viewer could not render this file: ${error instanceof Error ? error.message : String(error)}`);
+    },
+  );
   /** The preview does not show the current text (it was edited while no preview was visible, or since the last render). */
   private previewStale = true;
   private readonly scheduleRender: Debounced;
@@ -452,15 +462,14 @@ export class DitaView extends TextFileView implements HoverParent {
   }
 
   setMode(mode: ViewMode): void {
-    if (mode === this.mode) return;
-    // Site and book views need a whole map; never put a single topic in them.
-    if ((mode === 'site' || mode === 'book') && !this.isMapFile()) return;
+    const change = planModeChange(this.mode, mode, this.isMapFile());
+    if (!change.apply) return;
     // Topic outline, site page and merged book all share the preview pane but
     // show different documents. Crossing that boundary needs a re-render even
     // when the source is unchanged.
-    if (previewKindFor(mode) !== previewKindFor(this.mode)) {
+    if (change.stalePreview) {
       this.previewStale = true;
-      if (mode === 'site') this.sync?.setPreviewScroll(0);
+      if (change.resetSiteScroll) this.sync?.setPreviewScroll(0);
     }
     // Any deliberate mode change ends the "Back to ..." offer; showSource
     // records a new one after switching to split.
@@ -702,29 +711,8 @@ export class DitaView extends TextFileView implements HoverParent {
 
   // ── rendering ──
 
-  private async render(): Promise<void> {
-    // Renders are serial: a burst of changes collapses into one trailing render.
-    if (this.rendering) {
-      this.renderAgain = true;
-      return;
-    }
-    this.rendering = true;
-    try {
-      do {
-        this.renderAgain = false;
-        try {
-          this.renderOnce();
-        } catch (e) {
-          // Rendering touches the core renderer, the page's DOM and the
-          // profiling panel; a failure in any of them must not leave an
-          // unhandled rejection behind or a page that silently stops updating.
-          console.error('DITA Viewer: render failed', e);
-          this.showError(`DITA Viewer could not render this file: ${e instanceof Error ? e.message : String(e)}`);
-        }
-      } while (this.renderAgain);
-    } finally {
-      this.rendering = false;
-    }
+  private render(): Promise<void> {
+    return this.renders.request();
   }
 
   private renderOnce(): void {
