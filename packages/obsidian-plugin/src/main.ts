@@ -211,7 +211,7 @@ export default class DitaViewerPlugin extends Plugin implements SettingsProvider
         (isMap && mapSetChanged) ||
         view.dependsOnAbsolutePath(abs) ||
         (isMap && view.file !== null && mapMayAffect(abs, join(basePath, view.file.path)));
-      if (affected) void view.refresh();
+      if (affected) void view.refresh(abs);
     });
   }
 }

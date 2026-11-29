@@ -43,6 +43,22 @@ describe('id reader', () => {
     assert.equal(reader('/a.dita'), undefined);
   });
 
+  it('drops one entry when the vault says it changed, whatever its stamp says', () => {
+    let reads = 0;
+    const reader = createIdReader(
+      () => {
+        reads++;
+        return '<p id="x"/>';
+      },
+      () => '1',
+    );
+    assert.deepEqual(reader('/a.dita'), ['x']);
+    assert.equal(reads, 1);
+    reader.forget('/a.dita');
+    assert.deepEqual(reader('/a.dita'), ['x']);
+    assert.equal(reads, 2);
+  });
+
   it('does not grow past its bound', () => {
     let reads = 0;
     const reader = createIdReader(

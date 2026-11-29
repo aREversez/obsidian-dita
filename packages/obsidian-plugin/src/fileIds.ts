@@ -9,11 +9,20 @@
 import { readFileSync, statSync } from 'fs';
 import { collectIds } from '@dita-viewer/core';
 
-export type IdReader = (absPath: string) => readonly string[] | undefined;
+export interface IdReader {
+  (absPath: string): readonly string[] | undefined;
+  /** Drop what is cached for `absPath`: the vault says it changed, whatever its stat says. */
+  forget(absPath: string): void;
+}
 
 const MAX_ENTRIES = 200;
 
-/** Cheap change stamp: same size and mtime means same content for our purposes. */
+/**
+ * Cheap change stamp: same size and mtime means same content, which is what
+ * makes the cache worth having. A rewrite that keeps both (a file restored
+ * from a backup with its timestamps, a small edit in the same millisecond)
+ * would fool it, so a vault event also calls `forget`.
+ */
 function fileStamp(absPath: string): string {
   try {
     const s = statSync(absPath);
@@ -28,7 +37,7 @@ export function createIdReader(
   stamp: (absPath: string) => string = fileStamp,
 ): IdReader {
   const cache = new Map<string, { stamp: string; ids: string[] | undefined }>();
-  return (absPath) => {
+  const reader = (absPath: string): readonly string[] | undefined => {
     const now = stamp(absPath);
     const hit = cache.get(absPath);
     if (hit && hit.stamp === now) return hit.ids;
@@ -44,4 +53,5 @@ export function createIdReader(
     cache.set(absPath, { stamp: now, ids });
     return ids;
   };
+  return Object.assign(reader, { forget: (absPath: string): void => void cache.delete(absPath) });
 }

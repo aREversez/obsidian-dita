@@ -649,11 +649,17 @@ export class DitaView extends TextFileView implements HoverParent {
     return this.dependencies.has(absPath) || this.lintDependencies.has(absPath);
   }
 
-  /** Re-render after something the topic references (not the topic itself) changed. */
-  async refresh(): Promise<void> {
+  /**
+   * Re-render after something the topic references (not the topic itself)
+   * changed. `changedAbsPath` is the file that did; its cached ids are dropped
+   * even when its size and mtime look unchanged, which a rewrite that restores
+   * a backup can manage.
+   */
+  async refresh(changedAbsPath?: string): Promise<void> {
     // The keys and anchors the check reads are cached for a moment; a change
     // on disk is exactly when that cache is wrong.
     this.envCache = undefined;
+    if (changedAbsPath !== undefined) this.idReader.forget(changedAbsPath);
     this.editor?.recheck();
     this.previewStale = true;
     // A title may be built from a key this change redefined.
