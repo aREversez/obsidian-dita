@@ -13,6 +13,8 @@ describe('obsidian stub', () => {
     assert.equal(typeof stub.FileSystemAdapter, 'function');
     assert.equal(typeof stub.SuggestModal, 'function');
     assert.equal(typeof stub.Keymap.isModEvent, 'function');
+    assert.equal(typeof stub.Menu, 'function');
+    assert.equal(typeof stub.Component, 'function');
     assert.equal(stub.moment.locale(), 'en');
   });
 

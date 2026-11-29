@@ -17,6 +17,8 @@
   },
   "include": [
     "test/**/*",
+    "src/types.d.ts",
+    "src/types.d.ts",
     "src/renderFile.ts",
     "src/roleLabels.ts",
     "src/mapScope.ts",
