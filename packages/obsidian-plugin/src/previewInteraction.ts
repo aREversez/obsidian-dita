@@ -107,7 +107,14 @@ export class PreviewInteraction {
 
   private async copySelection(): Promise<void> {
     const text = this.selection()?.toString() ?? '';
-    if (text) await navigator.clipboard.writeText(text);
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch (e) {
+      // A window without clipboard permission (or a plain-text paste target)
+      // refuses the write; there is nothing to undo and nothing to show.
+      console.warn('DITA Viewer: could not copy the selection', e);
+    }
   }
 
   onKey(evt: KeyboardEvent): void {
@@ -222,7 +229,9 @@ export class PreviewInteraction {
       return;
     }
     if (href.startsWith('#')) {
-      this.host.shadow()?.getElementById(decodeURIComponent(href.slice(1)))?.scrollIntoView({ block: 'start' });
+      // decodeHrefPart tolerates a malformed escape (a hand-written "#%zz"
+      // must not throw out of a click handler).
+      this.host.shadow()?.getElementById(decodeHrefPart(href.slice(1)))?.scrollIntoView({ block: 'start' });
       return;
     }
     // A plain link inside a book topic is relative to that topic, not to the

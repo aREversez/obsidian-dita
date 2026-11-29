@@ -111,7 +111,9 @@ export class HoverPreview {
     if (!link || !host || !file) {
       this.hideTimer = window.setTimeout(() => {
         const popover = this.hoverPopover;
-        if (popover && !this.link && !popover.hoverEl.matches(':hover')) hidePopover(popover);
+        // `hoverEl` is only there once Obsidian has built the popover; an
+        // element that is not there cannot be hovered.
+        if (popover && !this.link && !popover.hoverEl?.matches(':hover')) hidePopover(popover);
       }, HIDE_DELAY_MS);
       return;
     }
