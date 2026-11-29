@@ -66,6 +66,8 @@ export class HoverPreview {
   /** Where the pointer was when the link was entered: where its popover belongs. */
   private pointer?: Point;
   private hideTimer = 0;
+  /** The window the pending hide timer was set on: a popout has its own timers. */
+  private hideTimerWin?: Window;
 
   constructor(private readonly host: HoverPreviewHost) {}
 
@@ -106,10 +108,13 @@ export class HoverPreview {
     if (link && host) this.pointer = { x: evt.clientX, y: evt.clientY };
     if (link?.el === this.link) return;
     this.link = link?.el;
-    window.clearTimeout(this.hideTimer);
+    const win = host?.win ?? window;
+    if (this.hideTimerWin) this.hideTimerWin.clearTimeout(this.hideTimer);
+    this.hideTimerWin = undefined;
     const file = this.host.file();
     if (!link || !host || !file) {
-      this.hideTimer = window.setTimeout(() => {
+      this.hideTimerWin = win;
+      this.hideTimer = win.setTimeout(() => {
         const popover = this.hoverPopover;
         // `hoverEl` is only there once Obsidian has built the popover; an
         // element that is not there cannot be hovered.
@@ -134,7 +139,9 @@ export class HoverPreview {
 
   /** The popover is gone or the view is closing: nothing left to watch. */
   destroy(): void {
-    window.clearTimeout(this.hideTimer);
+    const win = this.hideTimerWin ?? this.host.host()?.win ?? window;
+    win.clearTimeout(this.hideTimer);
+    this.hideTimerWin = undefined;
     hidePopover(this.hoverPopover);
   }
 

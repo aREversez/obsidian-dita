@@ -25,7 +25,10 @@ function toCompletion(s: Suggestion): Completion {
         selection: { anchor: from + (s.cursor ?? s.insert.length) },
         userEvent: 'input.complete',
       });
-      if (s.continueAfter) window.setTimeout(() => startCompletion(view), 0);
+      // The next completion opens on the editor's own window: a popout has its
+      // own timers, and the main window's are still running while it is closed.
+      const win = view.dom.ownerDocument.defaultView ?? window;
+      if (s.continueAfter) win.setTimeout(() => startCompletion(view), 0);
     },
   };
 }

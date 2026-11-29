@@ -169,8 +169,11 @@ function problemScanner(lint: (text: string) => readonly ProblemRange[]): Extens
   return ViewPlugin.fromClass(
     class {
       private timer: number | undefined;
+      /** The window this editor is in: a popout has its own timers. */
+      private readonly win: Window;
 
       constructor(private readonly view: EditorView) {
+        this.win = view.dom.ownerDocument.defaultView ?? window;
         this.schedule();
       }
 
@@ -179,17 +182,17 @@ function problemScanner(lint: (text: string) => readonly ProblemRange[]): Extens
       }
 
       destroy(): void {
-        if (this.timer !== undefined) window.clearTimeout(this.timer);
+        if (this.timer !== undefined) this.win.clearTimeout(this.timer);
       }
 
       private schedule(): void {
-        if (this.timer !== undefined) window.clearTimeout(this.timer);
-        this.timer = window.setTimeout(() => this.run(), PROBLEM_DELAY_MS);
+        if (this.timer !== undefined) this.win.clearTimeout(this.timer);
+        this.timer = this.win.setTimeout(() => this.run(), PROBLEM_DELAY_MS);
       }
 
       private run(): void {
         if (this.timer !== undefined) {
-          window.clearTimeout(this.timer);
+          this.win.clearTimeout(this.timer);
           this.timer = undefined;
         }
         const found = checkSource(this.view, lint);

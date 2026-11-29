@@ -65,6 +65,7 @@ function scene(options: { mode?: ViewMode; stamps?: readonly Stamp[]; topLine?: 
     mode: () => mode,
     nextFrame: (cb) => frames.push(cb),
     cancelFrame: (id) => cancelled.push(id),
+    now: () => performance.now(),
   };
 
   return {
