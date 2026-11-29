@@ -17,6 +17,7 @@ import {
   decodeHrefPart,
   toRelativeHref,
 } from '@dita-viewer/core';
+import { within } from './pathScope';
 
 export interface CompletionEnvInput {
   absPath: string;
@@ -96,8 +97,9 @@ export function createCompletionEnv(input: CompletionEnvInput): PluginCompletion
         : cached('topics', () => collectReferenceableFiles(docDir, listDir)),
     idsIn: (filePart) => {
       const target = resolve(docDir, decodeHrefPart(filePart));
-      // Never read outside the vault, whatever the href says.
-      if (!target.startsWith(resolve(vaultRoot))) return undefined;
+      // Never read outside the vault, whatever the href says. A prefix such as
+      // "/vault-notes" for "/vault" must not count as inside.
+      if (!within(vaultRoot, target)) return undefined;
       return cached(`ids:${target}`, () => {
         try {
           return collectIds(readFileSync(target, 'utf8'));

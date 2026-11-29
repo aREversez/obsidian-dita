@@ -6,12 +6,8 @@
 // forward slashes, and gives the absolute one back on this machine. Free of
 // Obsidian imports so it is unit-tested.
 
-import { isAbsolute, relative, resolve, sep } from 'path';
-
-/** Is `rel` (from path.relative) somewhere outside the directory it was taken from? */
-function outside(rel: string): boolean {
-  return rel === '' || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel);
-}
+import { relative, resolve, sep } from 'path';
+import { outside } from './pathScope';
 
 /** The page's path inside the vault, or undefined when it is not inside it. */
 export function sitePageToState(vaultRoot: string, absPath: string): string | undefined {
