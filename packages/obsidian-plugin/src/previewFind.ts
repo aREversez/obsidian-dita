@@ -34,6 +34,9 @@ export class PreviewFind {
   private readonly allName: string;
   private readonly currentName: string;
   private readonly win: typeof window;
+  /** The rules that paint the matches, and whether this engine can paint them at all. */
+  private sheet?: CSSStyleSheet;
+  private readonly canHighlight: boolean;
   private ranges: Range[] = [];
   private current = -1;
   private matchCase = false;
@@ -47,13 +50,23 @@ export class PreviewFind {
     this.currentName = `dita-find-current-${id}`;
     this.win = host.shadow.host.ownerDocument.defaultView ?? window;
 
-    // The ::highlight rules have to be in the shadow tree's own styles.
-    const sheet = new this.win.CSSStyleSheet();
-    sheet.replaceSync(
-      `::highlight(${this.allName}) { background-color: var(--text-highlight-bg, #ffd54f); color: inherit; }` +
-        `::highlight(${this.currentName}) { background-color: var(--interactive-accent, #ff7043); color: var(--text-on-accent, #fff); }`,
-    );
-    host.shadow.adoptedStyleSheets = [...host.shadow.adoptedStyleSheets, sheet];
+    // The Custom Highlight API paints the matches without touching the page's
+    // DOM. An engine without it still searches: the count and the step-by-step
+    // scroll to each match work, only the paint is missing.
+    this.canHighlight =
+      typeof this.win.CSSStyleSheet === 'function' &&
+      typeof this.win.Highlight === 'function' &&
+      typeof this.win.CSS?.highlights?.set === 'function';
+    if (this.canHighlight) {
+      // The ::highlight rules have to be in the shadow tree's own styles.
+      const sheet = new this.win.CSSStyleSheet();
+      sheet.replaceSync(
+        `::highlight(${this.allName}) { background-color: var(--text-highlight-bg, #ffd54f); color: inherit; }` +
+          `::highlight(${this.currentName}) { background-color: var(--interactive-accent, #ff7043); color: var(--text-on-accent, #fff); }`,
+      );
+      host.shadow.adoptedStyleSheets = [...host.shadow.adoptedStyleSheets, sheet];
+      this.sheet = sheet;
+    }
 
     this.bar = host.barParent.createDiv({ cls: 'dita-find' });
     this.input = this.bar.createEl('input', { type: 'text', cls: 'dita-find-input', attr: { placeholder: 'Find', 'aria-label': 'Find in preview', spellcheck: 'false' } });
@@ -101,6 +114,14 @@ export class PreviewFind {
     this.clearHighlights();
     this.bar.remove();
     this.bar.parentElement?.removeClass('has-find');
+    // The rules were adopted by the shadow root, not by the bar: a page that
+    // stays on screen must not keep them after the find bar is gone.
+    const sheet = this.sheet;
+    if (sheet) {
+      const shadow = this.host.shadow;
+      shadow.adoptedStyleSheets = shadow.adoptedStyleSheets.filter((s) => s !== sheet);
+    }
+    this.sheet = undefined;
   }
 
   // ── searching ──
@@ -174,15 +195,17 @@ export class PreviewFind {
   // ── showing the result ──
 
   private paint(): void {
-    const highlights = this.win.CSS.highlights;
-    highlights.delete(this.allName);
-    highlights.delete(this.currentName);
-    if (this.ranges.length > 0) {
-      highlights.set(this.allName, new this.win.Highlight(...this.ranges));
-      if (this.current >= 0) {
-        const cur = new this.win.Highlight(this.ranges[this.current]);
-        cur.priority = 1;
-        highlights.set(this.currentName, cur);
+    if (this.canHighlight) {
+      const highlights = this.win.CSS.highlights;
+      highlights.delete(this.allName);
+      highlights.delete(this.currentName);
+      if (this.ranges.length > 0) {
+        highlights.set(this.allName, new this.win.Highlight(...this.ranges));
+        if (this.current >= 0) {
+          const cur = new this.win.Highlight(this.ranges[this.current]);
+          cur.priority = 1;
+          highlights.set(this.currentName, cur);
+        }
       }
     }
     const n = this.ranges.length;
@@ -191,8 +214,10 @@ export class PreviewFind {
   }
 
   private clearHighlights(): void {
-    this.win.CSS.highlights.delete(this.allName);
-    this.win.CSS.highlights.delete(this.currentName);
+    if (this.canHighlight) {
+      this.win.CSS.highlights.delete(this.allName);
+      this.win.CSS.highlights.delete(this.currentName);
+    }
     this.ranges = [];
     this.current = -1;
   }
