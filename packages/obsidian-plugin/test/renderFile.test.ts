@@ -40,6 +40,13 @@ describe('renderDitaFile', () => {
     assert.match(r.html, /Acme Suite/);
   });
 
+  it('records every key map it read as a dependency', () => {
+    // The scan walks up from "topics/" and reads "maps/main.ditamap"; editing
+    // it must refresh this preview, so the view has to know about it.
+    const r = render('t.dita', TOPIC('<p>Hi</p>'));
+    assert.ok(r.dependencies.has(join(vault, 'maps', 'main.ditamap')), 'the map the keys came from is a dependency');
+  });
+
   it('serves images inside the vault through the host resource URL', () => {
     const r = render('t.dita', TOPIC('<p><image href="../img/a.png" alt="A"/></p>'));
     assert.match(r.html, /src="app:\/\/vault\/img\/a\.png"/);

@@ -1,14 +1,28 @@
 // Which open documents a changed .ditamap can affect.
 //
-// A document's keys come from the maps found by walking up from its own
-// folder, so a map only matters to documents in its own folder or below it.
-// Without this check every map change re-rendered and re-checked every open
-// DITA view in the vault.
+// A document's keys are read by walking up from its own folder, scanning each
+// level (subfolders included) until a level yields a map. So a map matters to
+// a document when either folder lies inside the other: a map in "docs/" reaches
+// "docs/sub/t.dita", and a map in "docs/sub/maps/" reaches "docs/sub/t.dita"
+// too -- its folder is scanned from within the document's own folder.
+//
+// A map in a folder beside the document is reached only when the walk climbs
+// past the document's folder to a common ancestor; that depends on which maps
+// exist, so the render's own dependency list answers it exactly (the maps it
+// read are dependencies of the view).
 
-import { dirname, isAbsolute, relative } from 'path';
+import { dirname, relative } from 'path';
+import { outside } from './pathScope';
 
-/** True when `mapAbsPath` lies in the folder of `docAbsPath` or in one above it. */
+/** True when `to` is `from` itself or somewhere below it. */
+function nested(from: string, to: string): boolean {
+  const rel = relative(from, to);
+  return rel === '' || !outside(rel);
+}
+
+/** True when `mapAbsPath` may feed the key space of `docAbsPath`. */
 export function mapMayAffect(mapAbsPath: string, docAbsPath: string): boolean {
-  const rel = relative(dirname(mapAbsPath), dirname(docAbsPath));
-  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
+  const mapDir = dirname(mapAbsPath);
+  const docDir = dirname(docAbsPath);
+  return nested(mapDir, docDir) || nested(docDir, mapDir);
 }
