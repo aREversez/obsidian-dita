@@ -1,6 +1,6 @@
 import { strict as assert } from 'assert';
 import { MODE_ICONS, MODE_LABELS, TOPIC_MODES, VIEW_MODES, modesFor, panesFor, parseViewMode, previewKindFor, toggleMode } from '../src/viewMode';
-import { DEFAULT_SETTINGS, normalizeSettings } from '../src/settings';
+import { DEFAULT_SETTINGS, defaultModeFor, normalizeSettings } from '../src/settings';
 
 describe('view modes', () => {
   it('parses known modes and falls back for anything else', () => {
@@ -70,8 +70,15 @@ describe('settings', () => {
     assert.equal(normalizeSettings({ previewDelayMs: 250.6 }).previewDelayMs, 251);
   });
 
-  it('does not make site or book view the default for topics', () => {
-    assert.equal(normalizeSettings({ defaultMode: 'site' }).defaultMode, DEFAULT_SETTINGS.defaultMode);
-    assert.equal(normalizeSettings({ defaultMode: 'book' }).defaultMode, DEFAULT_SETTINGS.defaultMode);
+  it('keeps a site or book default for maps, and opens a topic in reading view', () => {
+    assert.equal(normalizeSettings({ defaultMode: 'site' }).defaultMode, 'site');
+    assert.equal(normalizeSettings({ defaultMode: 'book' }).defaultMode, 'book');
+    assert.equal(defaultModeFor('site', true), 'site');
+    assert.equal(defaultModeFor('book', true), 'book');
+    // A topic has neither view, so it opens in the one every file has.
+    assert.equal(defaultModeFor('site', false), 'reading');
+    assert.equal(defaultModeFor('book', false), 'reading');
+    assert.equal(defaultModeFor('split', false), 'split');
+    assert.equal(defaultModeFor('split', true), 'split');
   });
 });

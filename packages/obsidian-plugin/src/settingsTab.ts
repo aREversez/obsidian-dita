@@ -2,7 +2,7 @@ import { App, Plugin, PluginSettingTab, Setting } from 'obsidian';
 import type { SettingDefinitionItem } from 'obsidian';
 import { DitaSettings, PREVIEW_DELAY_RANGE } from './settings';
 import { PREVIEW_DELAY_STEP, SETTING_TEXT, applyControlValue, readControlValue, settingDefinitions } from './settingsControls';
-import { MODE_LABELS, TOPIC_MODES } from './viewMode';
+import { MODE_LABELS, VIEW_MODES } from './viewMode';
 
 interface SettingsHost {
   settings: DitaSettings;
@@ -38,7 +38,7 @@ export class DitaSettingTab extends PluginSettingTab {
       .setName(SETTING_TEXT.defaultMode.name)
       .setDesc(SETTING_TEXT.defaultMode.desc)
       .addDropdown((dd) => {
-        for (const m of TOPIC_MODES) dd.addOption(m, MODE_LABELS[m]);
+        for (const m of VIEW_MODES) dd.addOption(m, MODE_LABELS[m]);
         dd.setValue(this.host.settings.defaultMode).onChange((value) => this.setControlValue('defaultMode', value));
       });
 

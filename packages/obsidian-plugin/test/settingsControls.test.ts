@@ -1,7 +1,7 @@
 import { strict as assert } from 'assert';
 import { DEFAULT_SETTINGS, PREVIEW_DELAY_RANGE } from '../src/settings';
 import { applyControlValue, readControlValue, settingDefinitions } from '../src/settingsControls';
-import { MODE_LABELS, TOPIC_MODES } from '../src/viewMode';
+import { MODE_LABELS, VIEW_MODES } from '../src/viewMode';
 
 describe('declarative settings', () => {
   it('describes the two settings with the limits the imperative tab uses', () => {
@@ -13,7 +13,7 @@ describe('declarative settings', () => {
     assert.equal(mode.control.key, 'defaultMode');
     assert.deepEqual(
       Object.keys((mode.control as { options: Record<string, string> }).options),
-      [...TOPIC_MODES],
+      [...VIEW_MODES],
     );
     assert.equal((mode.control as { options: Record<string, string> }).options.split, MODE_LABELS.split);
 
@@ -37,9 +37,11 @@ describe('declarative settings', () => {
     assert.equal(applyControlValue(s, 'previewDelayMs', 800), true);
     assert.equal(s.previewDelayMs, 800);
 
-    // A site view does not exist for a topic, so it cannot be the default.
-    assert.equal(applyControlValue(s, 'defaultMode', 'site'), false);
-    assert.equal(s.defaultMode, 'split');
+    // Site and book are real choices: a map opens in them, a topic falls back.
+    assert.equal(applyControlValue(s, 'defaultMode', 'site'), true);
+    assert.equal(s.defaultMode, 'site');
+    assert.equal(applyControlValue(s, 'defaultMode', 'edit'), false);
+    assert.equal(s.defaultMode, 'site');
     assert.equal(applyControlValue(s, 'previewDelayMs', 'fast'), false);
     assert.equal(s.previewDelayMs, 800);
     assert.equal(applyControlValue(s, 'previewDelayMs', 99999), true);
