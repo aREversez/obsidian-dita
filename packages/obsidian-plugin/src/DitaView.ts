@@ -238,8 +238,6 @@ export class DitaView extends TextFileView implements HoverParent {
   // ── lifecycle ──
 
   async onOpen(): Promise<void> {
-    // The default mode may be a map's site or book view; a topic has neither.
-    this.mode = defaultModeFor(this.mode, this.isMapFile());
     // The pane is ours from edge to edge: Obsidian gives .view-content padding
     // and a scrollbar of its own (it turns both off for markdown views), and
     // the preview scrolls itself. Left alone, that is a second scrollbar beside
@@ -398,8 +396,8 @@ export class DitaView extends TextFileView implements HoverParent {
     // Whatever the file uses, so a save writes it back the same way.
     this.eol = detectEol(data);
     // A leaf can be re-used for another file: a topic has no site or book view.
-    if (this.file && (this.mode === 'site' || this.mode === 'book') && !this.isMapFile()) {
-      this.mode = 'reading';
+    if (this.file && defaultModeFor(this.mode, this.isMapFile()) !== this.mode) {
+      this.mode = defaultModeFor(this.mode, this.isMapFile());
       this.nav.clearBack();
       if (this.container) this.applyMode();
     }

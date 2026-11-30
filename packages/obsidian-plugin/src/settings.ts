@@ -4,7 +4,7 @@ export interface DitaSettings {
   /**
    * Mode a file opens in when the pane has no saved mode of its own. Site and
    * book are kept as they are: a map opens in them, and a topic -- which has
-   * neither -- opens in reading view instead (see normalizedModeFor).
+   * neither -- opens in reading view instead (see defaultModeFor).
    */
   defaultMode: ViewMode;
   /** Milliseconds the live preview waits after the last keystroke before re-rendering. */
