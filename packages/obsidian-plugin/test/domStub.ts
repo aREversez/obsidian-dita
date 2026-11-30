@@ -170,7 +170,11 @@ export class StubElement {
   private matches(selector: string): boolean {
     if (selector.startsWith('.')) return this.hasClass(selector.slice(1));
     if (selector.startsWith('[') && selector.endsWith(']')) {
-      return this.attributes.has(selector.slice(1, -1).split('=')[0]);
+      const inner = selector.slice(1, -1);
+      const eq = inner.indexOf('=');
+      if (eq < 0) return this.attributes.has(inner);
+      const value = inner.slice(eq + 1).replace(/^['"]|['"]$/g, '');
+      return this.attributes.get(inner.slice(0, eq)) === value;
     }
     return this.tagName.toLowerCase() === selector.toLowerCase();
   }
@@ -248,12 +252,48 @@ export class StubDocument {
 
 export class StubRange {
   startContainer: StubText | StubElement | null = null;
+  startOffset = 0;
+  endContainer: StubText | StubElement | null = null;
+  endOffset = 0;
 
-  setStart(node: StubText | StubElement): void {
+  setStart(node: StubText | StubElement, offset = 0): void {
     this.startContainer = node;
+    this.startOffset = offset;
   }
 
-  setEnd(): void {}
+  setEnd(node: StubText | StubElement, offset = 0): void {
+    this.endContainer = node;
+    this.endOffset = offset;
+  }
+}
+
+/**
+ * The text a range covers, as Range.toString would report it: the start
+ * node's tail, every text node between the boundaries, and the end node's
+ * head. Only text-node boundaries are supported, which is all the find bar
+ * creates.
+ */
+export function rangeText(range: StubRange): string {
+  const { startContainer, endContainer } = range;
+  if (!(startContainer instanceof StubText) || !(endContainer instanceof StubText)) return '';
+  if (startContainer === endContainer) return startContainer.data.slice(range.startOffset, range.endOffset);
+  let root = startContainer.parentElement;
+  if (!root) return '';
+  while (root.parentElement) root = root.parentElement;
+  const nodes: StubText[] = [];
+  const walk = (el: StubElement): void => {
+    for (const child of el.children) {
+      if (child instanceof StubText) nodes.push(child);
+      else walk(child);
+    }
+  };
+  walk(root);
+  const from = nodes.indexOf(startContainer);
+  const to = nodes.indexOf(endContainer);
+  if (from < 0 || to <= from) return '';
+  let text = startContainer.data.slice(range.startOffset);
+  for (let i = from + 1; i < to; i++) text += nodes[i].data;
+  return text + endContainer.data.slice(0, range.endOffset);
 }
 
 /** A shadow root: the host element, and the stylesheets adopted into it. */

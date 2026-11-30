@@ -3,7 +3,7 @@
 
 import { strict as assert } from 'assert';
 import { PreviewFind, PreviewFindHost } from '../src/previewFind';
-import { StubDocument, StubElement, createStubDocument, firstByClass, firstOfTag, stubShadowRoot } from './domStub';
+import { StubDocument, StubElement, StubRange, StubText, createStubDocument, firstByClass, firstOfTag, rangeText, stubShadowRoot } from './domStub';
 
 interface Page {
   doc: StubDocument;
@@ -25,14 +25,24 @@ interface Paragraph {
 
 describe('preview find', () => {
   function page(
-    options: { highlight?: boolean; selection?: string; paragraphs?: Array<string | Paragraph> } = {},
+    options: {
+      highlight?: boolean;
+      selection?: string;
+      paragraphs?: Array<string | Paragraph>;
+      /** Build the page's body by hand, for inline markup a plain paragraph cannot hold. */
+      build?: (body: StubElement, doc: StubDocument) => void;
+    } = {},
   ): Page {
     const doc = createStubDocument({ highlight: options.highlight });
     const body = doc.createElement('div');
-    for (const paragraph of options.paragraphs ?? ['alpha beta', 'beta gamma']) {
-      const text = typeof paragraph === 'string' ? paragraph : paragraph.text;
-      const el = body.createEl('p', { text });
-      if (typeof paragraph !== 'string' && paragraph.hidden) el.addClass('dv-visually-hidden');
+    if (options.build) {
+      options.build(body, doc);
+    } else {
+      for (const paragraph of options.paragraphs ?? ['alpha beta', 'beta gamma']) {
+        const text = typeof paragraph === 'string' ? paragraph : paragraph.text;
+        const el = body.createEl('p', { text });
+        if (typeof paragraph !== 'string' && paragraph.hidden) el.addClass('dv-visually-hidden');
+      }
     }
     const barParent = doc.createElement('div');
     const shadow = stubShadowRoot(doc);
@@ -68,6 +78,27 @@ describe('preview find', () => {
   }
 
   const key = (k: string) => ({ key: k, shiftKey: false, preventDefault: () => {}, stopPropagation: () => {} });
+
+  /** The ranges painted for all the matches, in match order. */
+  function paintedRanges(p: Page): StubRange[] {
+    for (const [name, highlight] of p.doc.defaultView.CSS?.highlights ?? []) {
+      if (name.startsWith('dita-find-') && !name.startsWith('dita-find-current-')) {
+        return (highlight as { ranges: StubRange[] }).ranges;
+      }
+    }
+    return [];
+  }
+
+  /** A range must cover exactly this text, between exactly these boundaries. */
+  function assertCovers(range: StubRange, text: string, start: StubText, startOffset: number, end: StubText, endOffset: number): void {
+    assert.equal(rangeText(range), text);
+    assert.equal(range.startContainer, start);
+    assert.equal(range.startOffset, startOffset);
+    assert.equal(range.endContainer, end);
+    assert.equal(range.endOffset, endOffset);
+  }
+
+  const textOf = (el: StubElement): StubText => el.children[0] as StubText;
 
   it('counts the matches in the page, and says nothing for an empty query', () => {
     const p = page();
@@ -144,5 +175,122 @@ describe('preview find', () => {
     type(p, 'zed');
     assert.equal(p.count.textContent, 'No results');
     assert.equal(p.bar.hasClass('has-no-results'), true);
+  });
+
+  it('covers exactly the matched text: one match in a text node', () => {
+    const p = page({ paragraphs: ['alpha beta'] });
+    p.find.open();
+    type(p, 'beta');
+    const ranges = paintedRanges(p);
+    assert.equal(ranges.length, 1);
+    const node = textOf(p.body.children[0] as StubElement);
+    assertCovers(ranges[0], 'beta', node, 6, node, 10);
+  });
+
+  it('covers each of several matches in one text node, at the very start and the very end', () => {
+    const p = page({ paragraphs: ['beta one beta'] });
+    p.find.open();
+    type(p, 'beta');
+    const ranges = paintedRanges(p);
+    assert.equal(ranges.length, 2);
+    const node = textOf(p.body.children[0] as StubElement);
+    assertCovers(ranges[0], 'beta', node, 0, node, 4);
+    assertCovers(ranges[1], 'beta', node, 9, node, 13);
+    // The last match ends at the node's end, not one short and not past it.
+    assert.equal(ranges[1].endOffset, node.data.length);
+  });
+
+  it('covers a phrase across inline markup, from the first node to the last', () => {
+    const p = page({
+      build: (body, doc) => {
+        const para = body.createEl('p');
+        para.append(doc.createTextNode('foo '));
+        const bold = para.createEl('b', { text: 'bar' });
+        bold.display = 'inline';
+        para.append(doc.createTextNode(' baz'));
+      },
+    });
+    p.find.open();
+    type(p, 'foo bar baz');
+    const ranges = paintedRanges(p);
+    assert.equal(ranges.length, 1);
+    const para = p.body.children[0] as StubElement;
+    const first = para.children[0] as StubText;
+    const boldText = textOf(para.children[1] as StubElement);
+    const last = para.children[2] as StubText;
+    assertCovers(ranges[0], 'foo bar baz', first, 0, last, 4);
+    // A match that ends inside the bold text ends there, not in a later node.
+    type(p, 'foo bar');
+    const inner = paintedRanges(p);
+    assert.equal(inner.length, 1);
+    assertCovers(inner[0], 'foo bar', first, 0, boldText, 3);
+  });
+
+  it('covers a phrase across a line break, keeping the break in the range', () => {
+    const p = page({ paragraphs: ['alpha\nbeta gamma'] });
+    p.find.open();
+    type(p, 'alpha beta');
+    const ranges = paintedRanges(p);
+    assert.equal(ranges.length, 1);
+    const node = textOf(p.body.children[0] as StubElement);
+    assertCovers(ranges[0], 'alpha\nbeta', node, 0, node, 10);
+  });
+
+  it('is case-insensitive by default, and the Match case toggle narrows the ranges', () => {
+    const p = page({ paragraphs: ['Beta beta BETA'] });
+    p.find.open();
+    type(p, 'beta');
+    const node = textOf(p.body.children[0] as StubElement);
+    const ranges = paintedRanges(p);
+    assert.equal(ranges.length, 3);
+    assertCovers(ranges[0], 'Beta', node, 0, node, 4);
+    assertCovers(ranges[1], 'beta', node, 5, node, 9);
+    assertCovers(ranges[2], 'BETA', node, 10, node, 14);
+
+    const caseButton = p.bar.children.find((c) => c instanceof StubElement && c.getAttribute('aria-label') === 'Match case') as StubElement;
+    caseButton.dispatch('click');
+    assert.equal(p.count.textContent, '1 / 1');
+    const exact = paintedRanges(p);
+    assert.equal(exact.length, 1);
+    assertCovers(exact[0], 'beta', node, 5, node, 9);
+  });
+
+  it('does not split a surrogate pair or drift on CJK text', () => {
+    const p = page({ paragraphs: ['a\u{1F600}b \u{1F600}c', '\u4F60\u597D\u4E16\u754C \u4F60\u597D'] });
+    p.find.open();
+    type(p, '\u{1F600}');
+    const emojiNode = textOf(p.body.children[0] as StubElement);
+    const emoji = paintedRanges(p);
+    assert.equal(emoji.length, 2);
+    // Each emoji is two UTF-16 units: the boundaries must sit around the pair.
+    assertCovers(emoji[0], '\u{1F600}', emojiNode, 1, emojiNode, 3);
+    assertCovers(emoji[1], '\u{1F600}', emojiNode, 5, emojiNode, 7);
+
+    type(p, '\u4F60\u597D');
+    const cjkNode = textOf(p.body.children[1] as StubElement);
+    const cjk = paintedRanges(p);
+    assert.equal(cjk.length, 2);
+    assertCovers(cjk[0], '\u4F60\u597D', cjkNode, 0, cjkNode, 2);
+    assertCovers(cjk[1], '\u4F60\u597D', cjkNode, 5, cjkNode, 7);
+  });
+
+  it('covers a phrase with non-BMP text across inline markup', () => {
+    const p = page({
+      build: (body, doc) => {
+        const para = body.createEl('p');
+        para.append(doc.createTextNode('\u{1F600} '));
+        const bold = para.createEl('b', { text: '\u4F60\u597D' });
+        bold.display = 'inline';
+        para.append(doc.createTextNode(' \u4E16\u754C'));
+      },
+    });
+    p.find.open();
+    type(p, '\u{1F600} \u4F60\u597D');
+    const ranges = paintedRanges(p);
+    assert.equal(ranges.length, 1);
+    const para = p.body.children[0] as StubElement;
+    const first = para.children[0] as StubText;
+    const boldText = textOf(para.children[1] as StubElement);
+    assertCovers(ranges[0], '\u{1F600} \u4F60\u597D', first, 0, boldText, 2);
   });
 });
