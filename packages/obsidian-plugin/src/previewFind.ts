@@ -33,10 +33,10 @@ export class PreviewFind {
   private readonly caseButton: HTMLElement;
   private readonly allName: string;
   private readonly currentName: string;
-  private readonly win: typeof window;
+  private win: typeof window;
   /** The rules that paint the matches, and whether this engine can paint them at all. */
   private sheet?: CSSStyleSheet;
-  private readonly canHighlight: boolean;
+  private canHighlight = false;
   private ranges: Range[] = [];
   private current = -1;
   private matchCase = false;
@@ -49,24 +49,7 @@ export class PreviewFind {
     this.allName = `dita-find-${id}`;
     this.currentName = `dita-find-current-${id}`;
     this.win = host.shadow.host.ownerDocument.defaultView ?? window;
-
-    // The Custom Highlight API paints the matches without touching the page's
-    // DOM. An engine without it still searches: the count and the step-by-step
-    // scroll to each match work, only the paint is missing.
-    this.canHighlight =
-      typeof this.win.CSSStyleSheet === 'function' &&
-      typeof this.win.Highlight === 'function' &&
-      typeof this.win.CSS?.highlights?.set === 'function';
-    if (this.canHighlight) {
-      // The ::highlight rules have to be in the shadow tree's own styles.
-      const sheet = new this.win.CSSStyleSheet();
-      sheet.replaceSync(
-        `::highlight(${this.allName}) { background-color: var(--text-highlight-bg, #ffd54f); color: inherit; }` +
-          `::highlight(${this.currentName}) { background-color: var(--interactive-accent, #ff7043); color: var(--text-on-accent, #fff); }`,
-      );
-      host.shadow.adoptedStyleSheets = [...host.shadow.adoptedStyleSheets, sheet];
-      this.sheet = sheet;
-    }
+    this.adoptRules();
 
     this.bar = host.barParent.createDiv({ cls: 'dita-find' });
     this.input = this.bar.createEl('input', { type: 'text', cls: 'dita-find-input', attr: { placeholder: 'Find', 'aria-label': 'Find in preview', spellcheck: 'false' } });
@@ -124,9 +107,55 @@ export class PreviewFind {
     this.sheet = undefined;
   }
 
+  // ── the window the preview lives in ──
+
+  /**
+   * The Custom Highlight API paints the matches without touching the page's
+   * DOM. An engine without it still searches: the count and the step-by-step
+   * scroll to each match work, only the paint is missing.
+   */
+  private adoptRules(): void {
+    this.canHighlight =
+      typeof this.win.CSSStyleSheet === 'function' &&
+      typeof this.win.Highlight === 'function' &&
+      typeof this.win.CSS?.highlights?.set === 'function';
+    if (!this.canHighlight) return;
+    // The ::highlight rules have to be in the shadow tree's own styles.
+    const sheet = new this.win.CSSStyleSheet();
+    sheet.replaceSync(
+      `::highlight(${this.allName}) { background-color: var(--text-highlight-bg, #ffd54f); color: inherit; }` +
+        `::highlight(${this.currentName}) { background-color: var(--interactive-accent, #ff7043); color: var(--text-on-accent, #fff); }`,
+    );
+    const shadow = this.host.shadow;
+    shadow.adoptedStyleSheets = [...shadow.adoptedStyleSheets, sheet];
+    this.sheet = sheet;
+  }
+
+  /**
+   * Obsidian moves a pane to another window by re-parenting its DOM; the view
+   * and this bar survive the move. The highlight registry and the adopted
+   * rules belong to a window, so follow the preview into its new one, or the
+   * matches are painted where nobody can see them.
+   */
+  private followWindow(): boolean {
+    const win = this.host.shadow.host.ownerDocument.defaultView ?? window;
+    if (win === this.win) return false;
+    this.clearHighlights();
+    const sheet = this.sheet;
+    if (sheet) {
+      const shadow = this.host.shadow;
+      shadow.adoptedStyleSheets = shadow.adoptedStyleSheets.filter((s) => s !== sheet);
+    }
+    this.sheet = undefined;
+    this.win = win;
+    this.adoptRules();
+    return true;
+  }
+
   // ── searching ──
 
   private search(keepPlace = false): void {
+    this.followWindow();
     const query = this.input.value;
     const place = keepPlace && query === this.lastQuery ? this.current : 0;
     this.lastQuery = query;
@@ -214,7 +243,9 @@ export class PreviewFind {
   }
 
   private clearHighlights(): void {
-    if (this.canHighlight) {
+    // A closed window has dropped its highlights already; asking it again is
+    // pointless, and after a popout closes the bar must still close cleanly.
+    if (this.canHighlight && !this.win.closed) {
       this.win.CSS.highlights.delete(this.allName);
       this.win.CSS.highlights.delete(this.currentName);
     }
@@ -223,6 +254,9 @@ export class PreviewFind {
   }
 
   private step(delta: number): void {
+    // After a move the old ranges point into the old document: search again,
+    // keeping the reader's place.
+    if (this.followWindow()) this.search(true);
     if (this.ranges.length === 0) return;
     this.current = (this.current + delta + this.ranges.length) % this.ranges.length;
     this.paint();

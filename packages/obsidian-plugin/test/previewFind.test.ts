@@ -3,13 +3,13 @@
 
 import { strict as assert } from 'assert';
 import { PreviewFind, PreviewFindHost } from '../src/previewFind';
-import { StubDocument, StubElement, StubRange, StubText, createStubDocument, firstByClass, firstOfTag, rangeText, stubShadowRoot } from './domStub';
+import { StubDocument, StubElement, StubRange, StubShadowRoot, StubText, createStubDocument, firstByClass, firstOfTag, rangeText, stubShadowRoot } from './domStub';
 
 interface Page {
   doc: StubDocument;
   body: StubElement;
   barParent: StubElement;
-  shadow: { adoptedStyleSheets: unknown[] };
+  shadow: StubShadowRoot;
   find: PreviewFind;
   bar: StubElement;
   input: StubElement;
@@ -79,9 +79,9 @@ describe('preview find', () => {
 
   const key = (k: string) => ({ key: k, shiftKey: false, preventDefault: () => {}, stopPropagation: () => {} });
 
-  /** The ranges painted for all the matches, in match order. */
-  function paintedRanges(p: Page): StubRange[] {
-    for (const [name, highlight] of p.doc.defaultView.CSS?.highlights ?? []) {
+  /** The ranges painted for all the matches, in match order, in the given window. */
+  function paintedRanges(p: Page, doc: StubDocument = p.doc): StubRange[] {
+    for (const [name, highlight] of doc.defaultView.CSS?.highlights ?? []) {
       if (name.startsWith('dita-find-') && !name.startsWith('dita-find-current-')) {
         return (highlight as { ranges: StubRange[] }).ranges;
       }
@@ -292,5 +292,66 @@ describe('preview find', () => {
     const first = para.children[0] as StubText;
     const boldText = textOf(para.children[1] as StubElement);
     assertCovers(ranges[0], '\u{1F600} \u4F60\u597D', first, 0, boldText, 2);
+  });
+
+  it('follows the preview when Obsidian moves the pane to another window', () => {
+    const p = page({ paragraphs: ['beta one beta'] });
+    p.find.open();
+    type(p, 'beta');
+    assert.equal(p.doc.defaultView.CSS?.highlights.size, 2);
+
+    // Obsidian re-parents the pane's DOM into the popout without re-creating
+    // the view: the shadow host now belongs to the new window's document.
+    const popout = createStubDocument();
+    p.shadow.host.ownerDocument = popout;
+    type(p, 'beta');
+
+    // The old window keeps nothing: its registry is empty and the rules are
+    // no longer adopted.
+    assert.equal(p.doc.defaultView.CSS?.highlights.size, 0);
+    assert.equal(p.shadow.adoptedStyleSheets.length, 1);
+    assert.notEqual(p.shadow.adoptedStyleSheets[0], undefined);
+    // The new window paints the matches, with the same exact boundaries.
+    assert.equal(popout.defaultView.CSS?.highlights.size, 2);
+    const ranges = paintedRanges(p, popout);
+    assert.equal(ranges.length, 2);
+    const node = textOf(p.body.children[0] as StubElement);
+    assertCovers(ranges[0], 'beta', node, 0, node, 4);
+    assertCovers(ranges[1], 'beta', node, 9, node, 13);
+
+    p.find.destroy();
+    assert.equal(popout.defaultView.CSS?.highlights.size, 0);
+    assert.equal(p.shadow.adoptedStyleSheets.length, 0);
+  });
+
+  it('steps through the matches after a move, without typing again', () => {
+    const p = page({ paragraphs: ['beta one beta'] });
+    p.find.open();
+    type(p, 'beta');
+    assert.equal(p.count.textContent, '1 / 2');
+
+    const popout = createStubDocument();
+    p.shadow.host.ownerDocument = popout;
+    p.input.dispatch('keydown', key('Enter'));
+    assert.equal(p.count.textContent, '2 / 2');
+    assert.equal(p.doc.defaultView.CSS?.highlights.size, 0);
+    assert.equal(paintedRanges(p, popout).length, 2);
+  });
+
+  it('closes cleanly after the popout it moved into was closed', () => {
+    const p = page();
+    p.find.open();
+    type(p, 'beta');
+    const popout = createStubDocument();
+    p.shadow.host.ownerDocument = popout;
+    type(p, 'beta');
+    // The popout closes before the reader closes the bar: clearing must not
+    // touch the closed window.
+    (popout.defaultView as { closed?: boolean }).closed = true;
+    p.input.dispatch('keydown', key('Escape'));
+    assert.equal(p.find.isOpen, false);
+    assert.equal(p.closed(), 1);
+    // The closed window was left alone, not asked to clear anything.
+    assert.equal(popout.defaultView.CSS?.highlights.size, 2);
   });
 });
