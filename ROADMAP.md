@@ -49,6 +49,14 @@ starting work; update the checkboxes in the same change that finishes an item.
       in one pane and with a page that is gone; Ctrl/Cmd+click is covered by a
       unit test only.
 
+- [x] Guards against silent failure: the rules that went wrong without an error
+      (which views a vault change makes stale, what a pane restores after a
+      restart, what the filter hides, how problem marks follow an edit, the
+      render queue) are small modules with their own tests; golden snapshots of
+      a topic, a profiled book and a map show what a core upgrade changes in
+      the preview (`test/golden/`, re-recorded on purpose with
+      `UPDATE_GOLDEN=1`).
+
 ## Next
 
 Ordered by value for day-to-day writing; each phase is a separate patch series.
@@ -111,7 +119,7 @@ values is unticked; this one follows DITA-OT (every value of one attribute).
 - [x] Version and `manifest.json` hygiene (one manifest at the repo root,
       `versions.json`, `npm run release:check`), release workflow that attaches
       `main.js`, `manifest.json`, `styles.css` (`.github/workflows/release.yml`).
-      Tags `0.1.0` to `0.2.2` are pushed. The workflow also attests build
+      Tags `0.1.0` to `0.2.3` are pushed. The workflow also attests build
       provenance for the three files (`gh attestation verify`).
 - [x] BRAT install and the desktop-only note are in the README.
 - [x] README screenshot, and the community plugin directory's review findings.
@@ -168,7 +176,7 @@ values is unticked; this one follows DITA-OT (every value of one attribute).
         of them.
   - [x] Publish 0.2.0, which exports the remaining 61 (`src/index.ts`, pinned
         by `test/publicApi.test.ts`).
-  - [x] In the extension: depend on the package (pinned; 0.2.2 now), replace its
+  - [x] In the extension: depend on the package (pinned; 0.4.0 now), replace its
         imports of the copied modules, delete the copies, and adjust its
         build and tests.
 

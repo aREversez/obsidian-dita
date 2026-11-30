@@ -3,22 +3,24 @@ import { join } from 'path';
 import { collectDiagnostics } from '@dita-viewer/core';
 import { renderBookFile, renderDitaFile, renderDitamapFile, renderSiteFile } from './renderFile';
 import type { RenderFileResult } from './renderFile';
-import { SettingsProvider } from './settings';
-import { MODE_ICONS, MODE_LABELS, ViewMode, modesFor, panesFor, parseViewMode, previewKindFor, toggleMode } from './viewMode';
+import { SettingsProvider, defaultModeFor } from './settings';
+import { MODE_ICONS, MODE_LABELS, ViewMode, modesFor, panesFor, planModeChange, toggleMode } from './viewMode';
 import { SourceEditor, createSourceEditor } from './sourceEditor';
 import { createCompletionEnv } from './completionEnv';
 import { ditaCompletionSource } from './completionSource';
 import { ScrollSync } from './scrollSync';
 import { SiteNav } from './siteNav';
-import { sitePageFromState, sitePageToState } from './siteState';
+import { decodeViewState, encodeViewState } from './viewState';
 import { ProfileController } from './profileController';
 import { HoverPreview } from './hoverPreview';
 import { SourceNavigation } from './sourceNavigation';
 import { PreviewInteraction } from './previewInteraction';
 import { HOVER_SOURCE } from './hoverSource';
-import { Debounced, debounce } from './debounce';
+import { Debounced, debounce, schedulerFor } from './debounce';
 import { ProblemRange, problemRanges } from './sourceDiagnostics';
 import { createIdReader } from './fileIds';
+import { isDitaExtension, isMapExtension } from './ditaExtension';
+import { createRenderLoop } from './renderLoop';
 import { detectEol, toLf, withEol } from './lineEndings';
 import type { Eol } from './lineEndings';
 import { markActiveHeading, refreshOutlines } from './outlinePatch';
@@ -75,8 +77,17 @@ export class DitaView extends TextFileView implements HoverParent {
   private dependencies = new Set<string>();
   /** Files the last diagnostics run read (reference targets, key maps). */
   private lintDependencies = new Set<string>();
-  private rendering = false;
-  private renderAgain = false;
+  /** Renders are serial, and a burst of changes collapses into one trailing render (renderLoop.ts). */
+  private readonly renders = createRenderLoop(
+    () => this.renderOnce(),
+    (error) => {
+      // Rendering touches the core renderer, the page's DOM and the profiling
+      // panel; a failure in any of them must not leave an unhandled rejection
+      // behind or a page that silently stops updating.
+      console.error('DITA Viewer: render failed', error);
+      this.showError(`DITA Viewer could not render this file: ${error instanceof Error ? error.message : String(error)}`);
+    },
+  );
   /** The preview does not show the current text (it was edited while no preview was visible, or since the last render). */
   private previewStale = true;
   private readonly scheduleRender: Debounced;
@@ -118,8 +129,19 @@ export class DitaView extends TextFileView implements HoverParent {
   constructor(leaf: WorkspaceLeaf, private readonly plugin: SettingsProvider) {
     super(leaf);
     this.mode = plugin.settings.defaultMode;
-    this.scheduleRender = debounce(() => void this.render(), () => this.plugin.settings.previewDelayMs);
-    this.scheduleOutlineRefresh = debounce(() => refreshOutlines(this.app, this.file), () => this.plugin.settings.previewDelayMs);
+    // Timers belong to the window this pane is in: a popout has its own.
+    const scheduler = schedulerFor(() => this.containerEl?.win ?? window);
+    this.scheduleRender = debounce(() => void this.render(), () => this.plugin.settings.previewDelayMs, scheduler);
+    this.scheduleOutlineRefresh = debounce(
+      () => {
+        // A map's own keydefs feed every document that reads it; the key space
+        // cached for this pane must not outlive the edit that changed them.
+        if (this.isMapFile()) this.envCache = undefined;
+        refreshOutlines(this.app, this.file);
+      },
+      () => this.plugin.settings.previewDelayMs,
+      scheduler,
+    );
     this.profiling = new ProfileController({
       app: this.app,
       body: () => this.body,
@@ -202,7 +224,7 @@ export class DitaView extends TextFileView implements HoverParent {
 
   /** True for a .ditamap, the only file that has site or book view. */
   isMapFile(): boolean {
-    return this.file?.extension.toLowerCase() === 'ditamap';
+    return isMapExtension(this.file?.extension ?? '');
   }
 
   getIcon(): string {
@@ -210,7 +232,7 @@ export class DitaView extends TextFileView implements HoverParent {
   }
 
   canAcceptExtension(extension: string): boolean {
-    return extension === 'dita' || extension === 'ditamap';
+    return isDitaExtension(extension);
   }
 
   // ── lifecycle ──
@@ -245,6 +267,7 @@ export class DitaView extends TextFileView implements HoverParent {
       mode: () => this.mode,
       nextFrame: (cb) => this.nextFrame(cb),
       cancelFrame: (id) => this.containerEl.win.cancelAnimationFrame(id),
+      now: () => this.containerEl.win.performance.now(),
     });
     this.shadow.addEventListener('click', (evt) => this.interact.onClick(evt as MouseEvent));
     this.shadow.addEventListener('contextmenu', (evt) => this.interact.onContextMenu(evt as MouseEvent));
@@ -323,7 +346,7 @@ export class DitaView extends TextFileView implements HoverParent {
       const vaultRoot = adapter.getBasePath();
       this.envCache = {
         path: file.path,
-        env: createCompletionEnv({ absPath: join(vaultRoot, file.path), vaultRoot, isMap: file.extension === 'ditamap' }),
+        env: createCompletionEnv({ absPath: join(vaultRoot, file.path), vaultRoot, isMap: isMapExtension(file.extension) }),
       };
     }
     return this.envCache.env;
@@ -367,11 +390,14 @@ export class DitaView extends TextFileView implements HoverParent {
 
   setViewData(data: string, clear: boolean): void {
     this.data = data;
+    // The text on disk (or another file in this leaf) is new: keys and ids read
+    // from the vault are checked again rather than served from the brief cache.
+    this.envCache = undefined;
     // Whatever the file uses, so a save writes it back the same way.
     this.eol = detectEol(data);
     // A leaf can be re-used for another file: a topic has no site or book view.
-    if (this.file && (this.mode === 'site' || this.mode === 'book') && !this.isMapFile()) {
-      this.mode = 'reading';
+    if (this.file && defaultModeFor(this.mode, this.isMapFile()) !== this.mode) {
+      this.mode = defaultModeFor(this.mode, this.isMapFile());
       this.nav.clearBack();
       if (this.container) this.applyMode();
     }
@@ -434,15 +460,14 @@ export class DitaView extends TextFileView implements HoverParent {
   }
 
   setMode(mode: ViewMode): void {
-    if (mode === this.mode) return;
-    // Site and book views need a whole map; never put a single topic in them.
-    if ((mode === 'site' || mode === 'book') && !this.isMapFile()) return;
+    const change = planModeChange(this.mode, mode, this.isMapFile());
+    if (!change.apply) return;
     // Topic outline, site page and merged book all share the preview pane but
     // show different documents. Crossing that boundary needs a re-render even
     // when the source is unchanged.
-    if (previewKindFor(mode) !== previewKindFor(this.mode)) {
+    if (change.stalePreview) {
       this.previewStale = true;
-      if (mode === 'site') this.sync?.setPreviewScroll(0);
+      if (change.resetSiteScroll) this.sync?.setPreviewScroll(0);
     }
     // Any deliberate mode change ends the "Back to ..." offer; showSource
     // records a new one after switching to split.
@@ -457,29 +482,30 @@ export class DitaView extends TextFileView implements HoverParent {
   }
 
   getState(): Record<string, unknown> {
-    const state: Record<string, unknown> = { ...super.getState(), mode: this.mode };
-    // A pane with no filter saves nothing extra.
-    if (!this.profiling.isDefault) state.profiling = this.profiling.state;
-    // The page of a map's site, so a restart comes back to it, not the first page.
-    const root = this.vaultRoot();
-    const page = this.site?.current ?? this.pendingSitePage?.page;
-    const saved = root && page ? sitePageToState(root, page) : undefined;
-    if (saved) state.sitePage = saved;
-    return state;
+    // The base state names the file; the view adds its own fields (rules in viewState.ts).
+    return {
+      ...super.getState(),
+      ...encodeViewState({
+        mode: this.mode,
+        profilingIsDefault: this.profiling.isDefault,
+        profilingState: this.profiling.state,
+        // The page of a map's site, so a restart comes back to it, not the first one.
+        sitePageAbs: this.site?.current ?? this.pendingSitePage?.page,
+        vaultRoot: this.vaultRoot(),
+      }),
+    };
   }
 
   async setState(state: unknown, result: ViewStateResult): Promise<void> {
-    const saved = state as { mode?: unknown; profiling?: unknown; sitePage?: unknown; file?: unknown } | null;
-    this.mode = parseViewMode(saved?.mode, this.mode);
-    const root = this.vaultRoot();
-    const page = root ? sitePageFromState(root, saved?.sitePage) : undefined;
-    if (page && typeof saved?.file === 'string') {
-      this.pendingSitePage = { page, file: saved.file };
+    const saved = decodeViewState(state, this.mode, this.vaultRoot());
+    this.mode = saved.mode;
+    if (saved.pendingSitePage) {
+      this.pendingSitePage = saved.pendingSitePage;
       // The file that is already open gets no load, and so no setViewData to take it.
-      if (this.file?.path === saved.file) this.takeSitePage();
+      if (this.file?.path === saved.pendingSitePage.file) this.takeSitePage();
     }
     // Like the mode, the filter stays with the pane when the state names none.
-    if (saved && 'profiling' in saved) this.profiling.restore(saved.profiling);
+    if (saved.restoreProfiling) this.profiling.restore(saved.profiling);
     if (this.container) this.applyMode();
     await super.setState(state, result);
   }
@@ -631,11 +657,17 @@ export class DitaView extends TextFileView implements HoverParent {
     return this.dependencies.has(absPath) || this.lintDependencies.has(absPath);
   }
 
-  /** Re-render after something the topic references (not the topic itself) changed. */
-  async refresh(): Promise<void> {
+  /**
+   * Re-render after something the topic references (not the topic itself)
+   * changed. `changedAbsPath` is the file that did; its cached ids are dropped
+   * even when its size and mtime look unchanged, which a rewrite that restores
+   * a backup can manage.
+   */
+  async refresh(changedAbsPath?: string): Promise<void> {
     // The keys and anchors the check reads are cached for a moment; a change
     // on disk is exactly when that cache is wrong.
     this.envCache = undefined;
+    if (changedAbsPath !== undefined) this.idReader.forget(changedAbsPath);
     this.editor?.recheck();
     this.previewStale = true;
     // A title may be built from a key this change redefined.
@@ -678,21 +710,8 @@ export class DitaView extends TextFileView implements HoverParent {
 
   // ── rendering ──
 
-  private async render(): Promise<void> {
-    // Renders are serial: a burst of changes collapses into one trailing render.
-    if (this.rendering) {
-      this.renderAgain = true;
-      return;
-    }
-    this.rendering = true;
-    try {
-      do {
-        this.renderAgain = false;
-        this.renderOnce();
-      } while (this.renderAgain);
-    } finally {
-      this.rendering = false;
-    }
+  private render(): Promise<void> {
+    return this.renders.request();
   }
 
   private renderOnce(): void {

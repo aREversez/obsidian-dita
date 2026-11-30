@@ -28,8 +28,29 @@
 :host {
   /* Neutralise inherited text styling from the surrounding view (a theme that
      centres, letter-spaces or upper-cases .view-content must not leak in).
-     `all` does not touch custom properties, so the tokens still flow. */
-  all: initial;
+     Only inherited properties can leak through the shadow boundary, so those
+     are reset one by one; the `all` shorthand does the same but is flagged by
+     Obsidian's CSS lint. Custom properties are not touched, so tokens flow. */
+  font-style: normal;
+  font-weight: normal;
+  font-variant: normal;
+  font-stretch: normal;
+  letter-spacing: normal;
+  word-spacing: normal;
+  text-align: start;
+  text-indent: 0;
+  text-transform: none;
+  text-shadow: none;
+  white-space: normal;
+  word-break: normal;
+  overflow-wrap: normal;
+  hyphens: manual;
+  tab-size: 8;
+  direction: ltr;
+  cursor: auto;
+  visibility: visible;
+  list-style: disc outside none;
+  quotes: auto;
   display: block;
   box-sizing: border-box;
 
@@ -98,6 +119,35 @@
   --color-indexterm-chip-bg: color-mix(in srgb, var(--color-blue) 8%, var(--dita-bg));
   --color-indexterm-chip-text: color-mix(in srgb, var(--color-blue) 20%, var(--dita-fg));
   --color-menucascade-arrow: var(--dita-fg-muted);
+
+  /* Review annotations: XML comments, <draft-comment> and broken-reference
+     hints. All three are derived here for the same reason as the callouts:
+     the core sheet's own values are a fixed light/dark palette, and a theme
+     that is neither would get a box that fights its page.
+
+       - an XML comment is marginalia, so it stays quieter than body text;
+       - a draft comment is an actionable review note, so it gets a green
+         wash and a green rule, with body text on top;
+       - a broken reference is an error worth noticing but not a danger
+         callout: a rose tint and a dashed rose rule around text that stays
+         at the theme's own contrast. The text colour is the theme's error
+         colour when it has one (Obsidian's own themes do), and body colour
+         otherwise -- some palettes have no red dark enough to read on their
+         own page, and the rule and tint still mark the place. */
+  --color-comment-bg: color-mix(in srgb, var(--dita-fg) 7%, var(--dita-bg));
+  --color-comment-border: color-mix(in srgb, var(--dita-fg) 30%, var(--dita-bg));
+  --color-comment-text: var(--dita-fg-muted);
+
+  --color-draft-comment-bg: color-mix(in srgb, var(--color-green) 14%, var(--dita-bg));
+  --color-draft-comment-border: color-mix(in srgb, var(--color-green) 70%, var(--dita-bg));
+  --color-draft-comment-text: var(--dita-fg);
+
+  --color-ref-error-bg: color-mix(in srgb, var(--text-error, var(--color-red)) 8%, var(--dita-bg));
+  --color-ref-error-border: color-mix(in srgb, var(--text-error, var(--color-red)) 45%, var(--dita-bg));
+  /* The theme's error colour, pulled a fifth of the way to body text: that is
+     what keeps a theme's own red readable on a tint of itself, and a theme
+     with no --text-error at all simply gets body text. */
+  --color-ref-error-fg: color-mix(in srgb, var(--text-error, var(--dita-fg)) 80%, var(--dita-fg));
 
   --color-conref-bg: color-mix(in srgb, var(--dita-fg) 7%, transparent);
   --color-conref-bar: color-mix(in srgb, var(--dita-fg) 35%, transparent);

@@ -6,6 +6,8 @@ import { DitaSettingTab } from './settingsTab';
 import { MODE_LABELS, VIEW_MODES, modesFor } from './viewMode';
 import { DitaFileSwitcher, SnippetPicker } from './pickers';
 import { mapMayAffect } from './mapScope';
+import { isDitaPath, isMapPath } from './ditaExtension';
+import { VaultEventKind, changeAffectsView, changesFor } from './vaultChange';
 import { registerDitaEmbed } from './ditaEmbed';
 import { HeadingTracker, OutlineHeading } from './outlineHeadings';
 import { installOutlinePatch, pickOutlineLeaf } from './outlinePatch';
@@ -128,23 +130,21 @@ export default class DitaViewerPlugin extends Plugin implements SettingsProvider
     // is not handled here: the view reloads its own file and renders from that.
     // Creation and deletion matter too: "File not found" is fixed by creating
     // the missing file, and a new or removed map changes the key space.
-    this.registerEvent(this.app.vault.on('modify', (file) => this.onVaultChange(file.path, isMapPath(file.path))));
+    this.registerEvent(this.app.vault.on('modify', (file) => this.onVaultChange('modify', file.path)));
     // While Obsidian indexes the vault it fires `create` for every file it
     // already has; those are not changes, so the other three wait for the layout.
     this.app.workspace.onLayoutReady(() => {
-      this.registerEvent(this.app.vault.on('create', (file) => this.onVaultChange(file.path, isMapPath(file.path))));
+      this.registerEvent(this.app.vault.on('create', (file) => this.onVaultChange('create', file.path)));
       this.registerEvent(
         this.app.vault.on('delete', (file) => {
           this.headings.forget(file.path);
-          this.onVaultChange(file.path, isMapPath(file.path));
+          this.onVaultChange('delete', file.path);
         }),
       );
       this.registerEvent(
         this.app.vault.on('rename', (file, oldPath) => {
           this.headings.forget(oldPath);
-          const map = isMapPath(file.path) || isMapPath(oldPath);
-          this.onVaultChange(oldPath, map);
-          this.onVaultChange(file.path, map);
+          this.onVaultChange('rename', file.path, oldPath);
         }),
       );
     });
@@ -188,27 +188,24 @@ export default class DitaViewerPlugin extends Plugin implements SettingsProvider
   }
 
   /**
-   * Re-render and re-check the views that read `path`. A .ditamap passes
-   * `isMap`: a change there can define or undefine the keys of every topic in
-   * or below its folder, and a newly created map was not in any view's
-   * dependency list.
+   * Re-render and re-check the views a vault event makes stale. The event
+   * becomes one or two changes (a rename is two paths; rules in
+   * vaultChange.ts), and each change is offered to every view.
    */
-  private onVaultChange(path: string, isMap = false): void {
+  private onVaultChange(kind: VaultEventKind, path: string, oldPath?: string): void {
     const adapter = this.app.vault.adapter;
     if (!(adapter instanceof FileSystemAdapter)) return;
-    const abs = join(adapter.getBasePath(), path);
-    this.eachView((view) => {
-      if (view.file?.path === path) return;
-      const inScope = isMap && view.file !== null && mapMayAffect(abs, join(adapter.getBasePath(), view.file.path));
-      if (inScope || view.dependsOnAbsolutePath(abs)) void view.refresh();
-    });
+    const basePath = adapter.getBasePath();
+    for (const change of changesFor(kind, path, oldPath, isMapPath)) {
+      const abs = join(basePath, change.path);
+      this.eachView((view) => {
+        const affects = changeAffectsView(change, {
+          filePath: view.file?.path ?? null,
+          reads: view.dependsOnAbsolutePath(abs),
+          mapCovers: view.file !== null && mapMayAffect(abs, join(basePath, view.file.path)),
+        });
+        if (affects) void view.refresh(abs);
+      });
+    }
   }
-}
-
-function isMapPath(path: string): boolean {
-  return /\.ditamap$/i.test(path);
-}
-
-function isDitaPath(path: string): boolean {
-  return /\.dita(map)?$/i.test(path);
 }

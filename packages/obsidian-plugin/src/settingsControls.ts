@@ -1,12 +1,12 @@
 import type { SettingDefinitionControl } from 'obsidian';
 import { DitaSettings, PREVIEW_DELAY_RANGE, normalizeSettings } from './settings';
-import { MODE_LABELS, TOPIC_MODES } from './viewMode';
+import { MODE_LABELS, VIEW_MODES, isViewMode } from './viewMode';
 
 /** The copy both the declarative (1.13+) and the imperative settings tab show. */
 export const SETTING_TEXT = {
   defaultMode: {
     name: 'Default view mode',
-    desc: 'How a DITA file opens the first time. Each pane then remembers the mode you last chose for it.',
+    desc: 'How a DITA file opens the first time. Each pane then remembers the mode you last chose for it. Site and book views apply to .ditamap files; a .dita topic opens in reading view instead.',
   },
   previewDelayMs: {
     name: 'Live preview delay',
@@ -23,7 +23,7 @@ export const PREVIEW_DELAY_STEP = 50;
  */
 export function settingDefinitions(): SettingDefinitionControl<keyof DitaSettings>[] {
   const options: Record<string, string> = {};
-  for (const m of TOPIC_MODES) options[m] = MODE_LABELS[m];
+  for (const m of VIEW_MODES) options[m] = MODE_LABELS[m];
   return [
     {
       ...SETTING_TEXT.defaultMode,
@@ -48,14 +48,17 @@ export function readControlValue(settings: DitaSettings, key: string): unknown {
 
 /**
  * Set one setting from a control's value. A value the setting does not accept
- * (a mode a topic has no view for, text where a number belongs) leaves the
- * settings as they were; an out-of-range delay is clamped. Returns whether the
- * settings changed hands, so the caller knows to save.
+ * (an unknown mode, text where a number belongs) leaves the settings as they
+ * were; an out-of-range delay is clamped. Returns whether the settings changed,
+ * so the caller knows to save: a slider dragged back to where it started, or a
+ * dropdown re-picking the current mode, is not a change worth writing.
  */
 export function applyControlValue(settings: DitaSettings, key: string, value: unknown): boolean {
   if (key !== 'defaultMode' && key !== 'previewDelayMs') return false;
-  if (key === 'defaultMode' && !(TOPIC_MODES as readonly unknown[]).includes(value)) return false;
+  if (key === 'defaultMode' && !isViewMode(value)) return false;
   if (key === 'previewDelayMs' && !(typeof value === 'number' && Number.isFinite(value))) return false;
-  Object.assign(settings, normalizeSettings({ ...settings, [key]: value }));
+  const next = normalizeSettings({ ...settings, [key]: value });
+  if (next.defaultMode === settings.defaultMode && next.previewDelayMs === settings.previewDelayMs) return false;
+  Object.assign(settings, next);
   return true;
 }

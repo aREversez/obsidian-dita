@@ -75,3 +75,24 @@ export function panesFor(mode: ViewMode): PaneVisibility {
     preview: mode !== 'source',
   };
 }
+
+export interface ModeChange {
+  /** False when the pane is already in that mode, or the file cannot show it. */
+  apply: boolean;
+  /** The preview will show a different document, so it has to be rebuilt even if the text did not change. */
+  stalePreview: boolean;
+  /** A site page starts at its top. */
+  resetSiteScroll: boolean;
+}
+
+/**
+ * What switching to `to` involves. A topic has no site or book view, so those
+ * are refused rather than silently ignored by the pane; swapping between the
+ * outline, the site page and the merged book goes through the same preview
+ * pane but needs a fresh render.
+ */
+export function planModeChange(from: ViewMode, to: ViewMode, isMap: boolean): ModeChange {
+  const apply = to !== from && modesFor(isMap).includes(to);
+  const stalePreview = apply && previewKindFor(to) !== previewKindFor(from);
+  return { apply, stalePreview, resetSiteScroll: stalePreview && to === 'site' };
+}

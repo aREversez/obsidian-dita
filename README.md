@@ -50,7 +50,8 @@ preview (side by side)*, *Site view* (on a map), *Book view* (on a map),
 *Toggle reading view and source mode*, *Wrap selection in an element*, *Insert
 a structure*, and *Quick switch to a DITA file*. No hotkeys are assigned; set
 your own under Settings → Hotkeys. Settings has the default mode for newly
-opened files and the live-preview delay. Each pane remembers the mode you last
+opened files (a Site or Book default applies to maps; a topic opens in reading
+view instead) and the live-preview delay. Each pane remembers the mode you last
 chose for it.
 
 In the source, Ctrl/Cmd+click an `href`, `conref` or `keyref` to open the file
@@ -278,12 +279,28 @@ integrity included), then rebuild:
 
 ```
 npm install @dita-viewer/core@<version> -w obsidian-dita --save-exact
-npm run release:prepare   # rebuilds and syncs the root main.js
+npm run typecheck -w obsidian-dita   # API changes surface here first
+npm run release:prepare              # rebuilds and syncs the root main.js
 npm run verify
 ```
 
 Without `--save-exact` npm writes `^<version>`, which would let a later install
 pick up a newer core than the one that was tested.
+
+A core release can also change what the preview looks like without changing a
+single type: the sheet it ships (`styles/dita-content.css`) may read colour
+tokens the theme adapter has to derive. Read that file's diff, and run the
+theme test -- it fails until every token of a coloured family the sheet reads
+(`--color-note-*`, `--color-profiling-*`, `--color-comment-*`, ...) is mapped in
+`packages/obsidian-plugin/src/theme/obsidian-adapter.css`.
+
+The golden tests catch what the theme test does not. They record the HTML the
+plugin renders for a topic, a profiled book and a map
+(`packages/obsidian-plugin/test/golden/`), so a changed attribute, class or
+label shows up as a diff. A failing golden is a question, not a chore: read the
+diff, and only when the new output is right, re-record with
+`UPDATE_GOLDEN=1 npm test -w obsidian-dita` and commit the changed files with
+the core bump.
 
 ## Development
 

@@ -77,6 +77,9 @@ jobs:
           gh release delete "$VERSION" --yes 2>/dev/null || true
           # No --target: the tag names the commit, and GitHub rejects a tag
           # passed as target_commitish.
+          #
+          # --generate-notes lists the commits since the previous tag: a bare
+          # version number tells someone deciding whether to update nothing.
           gh release create "$VERSION" \
-            --title "$VERSION" --notes "$VERSION" \
+            --title "$VERSION" --generate-notes \
             main.js manifest.json styles.css

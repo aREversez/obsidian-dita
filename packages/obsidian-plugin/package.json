@@ -1,6 +1,6 @@
 {
   "name": "obsidian-dita",
-  "version": "0.2.3",
+  "version": "0.3.0",
   "private": true,
   "description": "DITA reading view for Obsidian.",
   "license": "MIT",
@@ -14,7 +14,7 @@
   },
   "dependencies": {
     "@codemirror/lang-xml": "^6.1.0",
-    "@dita-viewer/core": "0.2.3"
+    "@dita-viewer/core": "0.4.0"
   },
   "devDependencies": {
     "@codemirror/autocomplete": "^6.20.4",

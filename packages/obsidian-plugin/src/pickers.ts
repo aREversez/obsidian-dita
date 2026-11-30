@@ -4,6 +4,7 @@
 // (snippetsData.ts), so their wording and indentation stay testable.
 
 import { App, Keymap, Platform, SuggestModal, TFile } from 'obsidian';
+import { isDitaExtension } from './ditaExtension';
 
 /** How many paths the quick switcher offers at once; typing narrows the list anyway. */
 const MAX_SUGGESTIONS = 200;
@@ -41,7 +42,7 @@ export class DitaFileSwitcher extends SuggestModal<TFile> {
     super(app);
     this.files = app.vault
       .getFiles()
-      .filter((file) => file.extension === 'dita' || file.extension === 'ditamap')
+      .filter((file) => isDitaExtension(file.extension))
       .sort((a, b) => a.path.localeCompare(b.path));
     this.setPlaceholder('Open a DITA topic or map…');
     this.setInstructions([

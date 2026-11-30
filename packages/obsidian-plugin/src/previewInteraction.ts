@@ -107,7 +107,14 @@ export class PreviewInteraction {
 
   private async copySelection(): Promise<void> {
     const text = this.selection()?.toString() ?? '';
-    if (text) await navigator.clipboard.writeText(text);
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch (e) {
+      // A window without clipboard permission (or a plain-text paste target)
+      // refuses the write; there is nothing to undo and nothing to show.
+      console.warn('DITA Viewer: could not copy the selection', e);
+    }
   }
 
   onKey(evt: KeyboardEvent): void {
@@ -162,6 +169,20 @@ export class PreviewInteraction {
           .onClick(() => nav.revealBookSection(bookSection, target)),
       );
       menu.addSeparator();
+    } else if (this.host.mode() === 'split') {
+      // A plain topic in split view: the jump a click makes, offered where the
+      // reader right-clicked (a click would move the caret but a reader who is
+      // selecting text cannot click without losing the selection).
+      const stamped = target?.closest('[data-line]');
+      if (stamped) {
+        menu.addItem((item) =>
+          item
+            .setTitle('Reveal in source')
+            .setIcon('code')
+            .onClick(() => this.revealLine(stamped)),
+        );
+        menu.addSeparator();
+      }
     }
     menu.addItem((item) => item.setTitle('Copy').setIcon('copy').setDisabled(!hasSelection).onClick(() => void this.copySelection()));
     menu.addItem((item) => item.setTitle('Select all').setIcon('text-select').onClick(() => this.selectAll()));
@@ -222,7 +243,9 @@ export class PreviewInteraction {
       return;
     }
     if (href.startsWith('#')) {
-      this.host.shadow()?.getElementById(decodeURIComponent(href.slice(1)))?.scrollIntoView({ block: 'start' });
+      // decodeHrefPart tolerates a malformed escape (a hand-written "#%zz"
+      // must not throw out of a click handler).
+      this.host.shadow()?.getElementById(decodeHrefPart(href.slice(1)))?.scrollIntoView({ block: 'start' });
       return;
     }
     // A plain link inside a book topic is relative to that topic, not to the
@@ -312,7 +335,11 @@ export class PreviewInteraction {
     const owner = this.host.host()?.ownerDocument;
     if (owner?.getSelection()?.isCollapsed === false) return; // the user is selecting text
     const el = (evt.target as Element | null)?.closest('[data-line]');
-    if (!el) return;
+    if (el) this.revealLine(el);
+  }
+
+  /** Put the editor's caret on the line an element stamped with its source starts at. */
+  private revealLine(el: Element): void {
     const line = Number(el.getAttribute('data-line'));
     const col = Number(el.getAttribute('data-start-col') ?? 0);
     if (!Number.isFinite(line)) return;

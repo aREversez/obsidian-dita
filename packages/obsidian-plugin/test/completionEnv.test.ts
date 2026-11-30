@@ -1,7 +1,7 @@
 import { strict as assert } from 'assert';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
-import { join } from 'path';
+import { basename, join } from 'path';
 import { createCompletionEnv } from '../src/completionEnv';
 
 describe('completionEnv', () => {
@@ -26,6 +26,19 @@ describe('completionEnv', () => {
     assert.deepEqual(env.idsIn('a.dita'), ['a', 'p1']);
     assert.equal(env.idsIn('missing.dita'), undefined);
     assert.equal(env.idsIn('../../../../etc/passwd'), undefined);
+  });
+
+  it('refuses a folder beside the vault whose name starts with the vault name', () => {
+    // "<vault>-notes" starts with "<vault>" without being inside it; a prefix
+    // test on the path would let it through.
+    const sibling = `${root}-notes`;
+    mkdirSync(sibling, { recursive: true });
+    writeFileSync(join(sibling, 'a.dita'), '<concept id="outside"/>');
+    try {
+      assert.equal(env.idsIn(`../../${basename(sibling)}/a.dita`), undefined);
+    } finally {
+      rmSync(sibling, { recursive: true, force: true });
+    }
   });
 
   it('never throws when keys cannot be read', () => {

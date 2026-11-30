@@ -34,6 +34,8 @@ export interface ScrollSyncHost {
   /** Run `cb` before the next paint of the window this view is in. */
   nextFrame(cb: FrameRequestCallback): number;
   cancelFrame(id: number): void;
+  /** Milliseconds on the clock of that window; a popout has its own. */
+  now(): number;
 }
 
 export class ScrollSync {
@@ -53,7 +55,7 @@ export class ScrollSync {
     if (!this.isSplit() || this.syncFrame || this.quietActive()) return;
     const editor = this.host.editor();
     if (!editor) return;
-    if (this.editorEcho.isEcho(editor.view.scrollDOM.scrollTop)) return;
+    if (this.editorEcho.isEcho(editor.view.scrollDOM.scrollTop, this.host.now())) return;
     this.syncFrame = this.host.nextFrame(() => {
       this.syncFrame = 0;
       this.syncPreviewToEditor();
@@ -87,7 +89,7 @@ export class ScrollSync {
   /** The preview was scrolled (by the user): bring the editor to the same place. */
   queueFromPreview(): void {
     if (!this.isSplit() || this.syncEditorFrame || this.quietActive()) return;
-    if (this.previewEcho.isEcho(this.host.scroller.scrollTop)) return;
+    if (this.previewEcho.isEcho(this.host.scroller.scrollTop, this.host.now())) return;
     this.syncEditorFrame = this.host.nextFrame(() => {
       this.syncEditorFrame = 0;
       this.syncEditorToPreview();
@@ -109,7 +111,7 @@ export class ScrollSync {
       if (line === undefined) return;
       editor.scrollToTopLine(line);
     }
-    this.editorEcho.expect(ed.scrollTop);
+    this.editorEcho.expect(ed.scrollTop, this.host.now());
   }
 
   // ── positions ──
@@ -139,7 +141,7 @@ export class ScrollSync {
   /** Move the preview by code, noting where it ends up so its scroll event is known for an echo. */
   setPreviewScroll(top: number): void {
     this.host.scroller.scrollTop = top;
-    this.previewEcho.expect(this.host.scroller.scrollTop);
+    this.previewEcho.expect(this.host.scroller.scrollTop, this.host.now());
   }
 
   /**
@@ -147,7 +149,7 @@ export class ScrollSync {
    * scroll that follows is not the user's, so ignore it for a moment.
    */
   quiet(): void {
-    this.quietUntil = performance.now() + QUIET_MS;
+    this.quietUntil = this.host.now() + QUIET_MS;
   }
 
   destroy(): void {
@@ -163,7 +165,7 @@ export class ScrollSync {
 
   /** Still inside a reveal's quiet window, when the panes must not follow each other. */
   private quietActive(): boolean {
-    return performance.now() < this.quietUntil;
+    return this.host.now() < this.quietUntil;
   }
 
   private editorInSplit(): SourceEditor | undefined {

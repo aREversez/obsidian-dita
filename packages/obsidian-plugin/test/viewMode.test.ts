@@ -1,6 +1,6 @@
 import { strict as assert } from 'assert';
-import { MODE_ICONS, MODE_LABELS, TOPIC_MODES, VIEW_MODES, modesFor, panesFor, parseViewMode, previewKindFor, toggleMode } from '../src/viewMode';
-import { DEFAULT_SETTINGS, normalizeSettings } from '../src/settings';
+import { MODE_ICONS, MODE_LABELS, TOPIC_MODES, VIEW_MODES, modesFor, panesFor, parseViewMode, planModeChange, previewKindFor, toggleMode } from '../src/viewMode';
+import { DEFAULT_SETTINGS, defaultModeFor, normalizeSettings } from '../src/settings';
 
 describe('view modes', () => {
   it('parses known modes and falls back for anything else', () => {
@@ -46,6 +46,25 @@ describe('view modes', () => {
     assert.equal(previewKindFor('book'), 'book');
   });
 
+  it('plans a mode switch: same mode is nothing, a topic has no site or book', () => {
+    assert.deepEqual(planModeChange('reading', 'reading', false), { apply: false, stalePreview: false, resetSiteScroll: false });
+    for (const to of ['site', 'book'] as const) {
+      assert.equal(planModeChange('reading', to, false).apply, false);
+      assert.equal(planModeChange('reading', to, true).apply, true);
+    }
+  });
+
+  it('rebuilds the preview only when the switch changes the document it shows', () => {
+    // Reading, source and split all show the topic's own outline.
+    assert.deepEqual(planModeChange('reading', 'split', true), { apply: true, stalePreview: false, resetSiteScroll: false });
+    assert.deepEqual(planModeChange('source', 'reading', false), { apply: true, stalePreview: false, resetSiteScroll: false });
+    // Outline, site page and merged book are three different documents.
+    assert.deepEqual(planModeChange('reading', 'site', true), { apply: true, stalePreview: true, resetSiteScroll: true });
+    assert.deepEqual(planModeChange('book', 'site', true), { apply: true, stalePreview: true, resetSiteScroll: true });
+    assert.deepEqual(planModeChange('site', 'book', true), { apply: true, stalePreview: true, resetSiteScroll: false });
+    assert.deepEqual(planModeChange('site', 'reading', true), { apply: true, stalePreview: true, resetSiteScroll: false });
+  });
+
   it('every mode has a label and an icon', () => {
     for (const m of VIEW_MODES) {
       assert.ok(MODE_LABELS[m].length > 0);
@@ -70,8 +89,15 @@ describe('settings', () => {
     assert.equal(normalizeSettings({ previewDelayMs: 250.6 }).previewDelayMs, 251);
   });
 
-  it('does not make site or book view the default for topics', () => {
-    assert.equal(normalizeSettings({ defaultMode: 'site' }).defaultMode, DEFAULT_SETTINGS.defaultMode);
-    assert.equal(normalizeSettings({ defaultMode: 'book' }).defaultMode, DEFAULT_SETTINGS.defaultMode);
+  it('keeps a site or book default for maps, and opens a topic in reading view', () => {
+    assert.equal(normalizeSettings({ defaultMode: 'site' }).defaultMode, 'site');
+    assert.equal(normalizeSettings({ defaultMode: 'book' }).defaultMode, 'book');
+    assert.equal(defaultModeFor('site', true), 'site');
+    assert.equal(defaultModeFor('book', true), 'book');
+    // A topic has neither view, so it opens in the one every file has.
+    assert.equal(defaultModeFor('site', false), 'reading');
+    assert.equal(defaultModeFor('book', false), 'reading');
+    assert.equal(defaultModeFor('split', false), 'split');
+    assert.equal(defaultModeFor('split', true), 'split');
   });
 });

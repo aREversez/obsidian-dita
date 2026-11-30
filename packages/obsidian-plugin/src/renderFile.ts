@@ -5,7 +5,7 @@
 // that touches the Obsidian API.)
 
 import { dirname, isAbsolute, relative, resolve, sep } from 'path';
-import { buildKeyMapForDocument, decodeHrefPart, renderBookXml, renderMapXml, renderSiteXml, renderTopicXml } from '@dita-viewer/core';
+import { buildKeySpaceForDocument, decodeHrefPart, renderBookXml, renderMapXml, renderSiteXml, renderTopicXml } from '@dita-viewer/core';
 import type { ProfileFilter, SiteNavEntry } from '@dita-viewer/core';
 import { bookLabels, outlineLabel, roleFormatFor, siteLabels } from './roleLabels';
 
@@ -30,6 +30,22 @@ export interface RenderFileResult {
   dependencies: Set<string>;
 }
 
+/**
+ * The keys a document is rendered with, and the maps they came from.
+ *
+ * Every map the key scan read is a dependency: editing one of them changes what
+ * the preview shows, and the view must hear about it even when the map is not
+ * in the document's own folder (the scan walks up from the document).
+ */
+function keysFor(absPath: string, vaultRoot: string, dependencies: Set<string>): Map<string, string> {
+  const space = buildKeySpaceForDocument(absPath, {
+    root: vaultRoot,
+    onError: (mapPath, e) => console.warn(`DITA Viewer: could not read keys from ${mapPath}:`, e instanceof Error ? e.message : e),
+  });
+  for (const mapPath of space.files) dependencies.add(mapPath);
+  return space.keys;
+}
+
 export function renderDitaFile(input: RenderFileInput): RenderFileResult {
   const { xml, absPath, vaultRoot, toResourceUrl, uiLanguage } = input;
   const docDir = dirname(absPath);
@@ -44,10 +60,7 @@ export function renderDitaFile(input: RenderFileInput): RenderFileResult {
   };
 
   try {
-    const keyMap = buildKeyMapForDocument(absPath, {
-      root: vaultRoot,
-      onError: (mapPath, e) => console.warn(`DITA Viewer: could not read keys from ${mapPath}:`, e instanceof Error ? e.message : e),
-    });
+    const keyMap = keysFor(absPath, vaultRoot, dependencies);
     const result = renderTopicXml({
       xml,
       docDir,
@@ -84,10 +97,7 @@ export function renderDitamapFile(input: RenderMapInput): RenderFileResult {
   const { xml, absPath, vaultRoot, uiLanguage } = input;
   const dependencies = new Set<string>([absPath]);
   try {
-    const keyMap = buildKeyMapForDocument(absPath, {
-      root: vaultRoot,
-      onError: (mapPath, e) => console.warn(`DITA Viewer: could not read keys from ${mapPath}:`, e instanceof Error ? e.message : e),
-    });
+    const keyMap = keysFor(absPath, vaultRoot, dependencies);
     const html = renderMapXml({
       xml,
       docDir: dirname(absPath),
@@ -114,10 +124,7 @@ export function renderBookFile(input: RenderBookInput): RenderFileResult {
   const { xml, absPath, vaultRoot, toResourceUrl, uiLanguage, filter } = input;
   const dependencies = new Set<string>([absPath]);
   try {
-    const keyMap = buildKeyMapForDocument(absPath, {
-      root: vaultRoot,
-      onError: (mapPath, e) => console.warn(`DITA Viewer: could not read keys from ${mapPath}:`, e instanceof Error ? e.message : e),
-    });
+    const keyMap = keysFor(absPath, vaultRoot, dependencies);
     const result = renderBookXml({
       xml,
       docDir: dirname(absPath),
@@ -162,10 +169,7 @@ export function renderSiteFile(input: RenderSiteInput): RenderSiteResult {
   const { xml, absPath, vaultRoot, toResourceUrl, uiLanguage, current, titleCache, filter } = input;
   const dependencies = new Set<string>([absPath]);
   try {
-    const keyMap = buildKeyMapForDocument(absPath, {
-      root: vaultRoot,
-      onError: (mapPath, e) => console.warn(`DITA Viewer: could not read keys from ${mapPath}:`, e instanceof Error ? e.message : e),
-    });
+    const keyMap = keysFor(absPath, vaultRoot, dependencies);
     const result = renderSiteXml({
       xml,
       docDir: dirname(absPath),
