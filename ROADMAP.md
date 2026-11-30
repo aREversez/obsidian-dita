@@ -49,6 +49,14 @@ starting work; update the checkboxes in the same change that finishes an item.
       in one pane and with a page that is gone; Ctrl/Cmd+click is covered by a
       unit test only.
 
+- [x] Guards against silent failure: the rules that went wrong without an error
+      (which views a vault change makes stale, what a pane restores after a
+      restart, what the filter hides, how problem marks follow an edit, the
+      render queue) are small modules with their own tests; golden snapshots of
+      a topic, a profiled book and a map show what a core upgrade changes in
+      the preview (`test/golden/`, re-recorded on purpose with
+      `UPDATE_GOLDEN=1`).
+
 ## Next
 
 Ordered by value for day-to-day writing; each phase is a separate patch series.
