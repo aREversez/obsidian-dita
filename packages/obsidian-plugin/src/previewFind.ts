@@ -255,8 +255,13 @@ export class PreviewFind {
 
   private step(delta: number): void {
     // After a move the old ranges point into the old document: search again,
-    // keeping the reader's place.
-    if (this.followWindow()) this.search(true);
+    // keeping the reader's place. Following the window clears the ranges and
+    // with them the current match, so take the place first.
+    const place = this.current;
+    if (this.followWindow()) {
+      this.current = place;
+      this.search(true);
+    }
     if (this.ranges.length === 0) return;
     this.current = (this.current + delta + this.ranges.length) % this.ranges.length;
     this.paint();

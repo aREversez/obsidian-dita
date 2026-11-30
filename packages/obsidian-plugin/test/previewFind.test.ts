@@ -338,6 +338,21 @@ describe('preview find', () => {
     assert.equal(paintedRanges(p, popout).length, 2);
   });
 
+  it('keeps the reader\'s place when a step follows a move', () => {
+    const p = page({ paragraphs: ['beta one beta two beta'] });
+    p.find.open();
+    type(p, 'beta');
+    p.input.dispatch('keydown', key('Enter'));
+    assert.equal(p.count.textContent, '2 / 3');
+
+    const popout = createStubDocument();
+    p.shadow.host.ownerDocument = popout;
+    // Next from the second match is the third, in the new window as well.
+    p.input.dispatch('keydown', key('Enter'));
+    assert.equal(p.count.textContent, '3 / 3');
+    assert.equal(paintedRanges(p, popout).length, 3);
+  });
+
   it('closes cleanly after the popout it moved into was closed', () => {
     const p = page();
     p.find.open();
