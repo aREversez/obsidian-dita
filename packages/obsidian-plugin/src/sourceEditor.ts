@@ -19,6 +19,7 @@ import { highlightSelectionMatches, openSearchPanel, searchKeymap } from '@codem
 import { tags as t } from '@lezer/highlight';
 import { xml } from '@codemirror/lang-xml';
 import { minimalReplacement } from './textDiff';
+import { ScanTimer } from './scanTimer';
 import { ProblemRange } from './sourceDiagnostics';
 import { ProblemDot, problemMarks, problemMarkers, problems, setProblems } from './sourceProblems';
 import { SourceReference, referenceAt } from './references';
@@ -113,33 +114,24 @@ const problemGutter = gutter({
 function problemScanner(lint: (text: string) => readonly ProblemRange[]): Extension {
   return ViewPlugin.fromClass(
     class {
-      private timer: number | undefined;
-      /** The window this editor is in: a popout has its own timers. */
-      private readonly win: Window;
+      private readonly timer: ScanTimer;
 
       constructor(private readonly view: EditorView) {
-        this.win = view.dom.ownerDocument.defaultView ?? window;
-        this.schedule();
+        // The scanner's timer follows the editor between windows: Obsidian
+        // moves a pane by re-parenting its DOM, keeping this view alive.
+        this.timer = new ScanTimer(view.dom, PROBLEM_DELAY_MS, () => this.run());
+        this.timer.schedule();
       }
 
       update(update: ViewUpdate): void {
-        if (update.docChanged) this.schedule();
+        if (update.docChanged) this.timer.schedule();
       }
 
       destroy(): void {
-        if (this.timer !== undefined) this.win.clearTimeout(this.timer);
-      }
-
-      private schedule(): void {
-        if (this.timer !== undefined) this.win.clearTimeout(this.timer);
-        this.timer = this.win.setTimeout(() => this.run(), PROBLEM_DELAY_MS);
+        this.timer.cancel();
       }
 
       private run(): void {
-        if (this.timer !== undefined) {
-          this.win.clearTimeout(this.timer);
-          this.timer = undefined;
-        }
         const found = checkSource(this.view, lint);
         if (found) this.view.dispatch({ effects: setProblems.of(found) });
       }
