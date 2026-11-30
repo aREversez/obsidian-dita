@@ -10,7 +10,7 @@
 // Failures stay here too. A render touches the core renderer, the DOM and the
 // panel, so it can throw; the loop reports the error and keeps its state
 // consistent, because a page that could not be built once must still follow
-// the next edit.
+// the next edit. A report that throws is logged and goes no further.
 
 export interface RenderLoop {
   /**
@@ -25,6 +25,17 @@ export function createRenderLoop(render: () => void, onError: (error: unknown) =
   let running = false;
   let again = false;
 
+  // The handler shows the error on a pane that may already be going away, so
+  // it can throw too. That must not end the loop: a rerun that was queued is
+  // still owed, and the caller does not await the promise.
+  const report = (error: unknown): void => {
+    try {
+      onError(error);
+    } catch (inner) {
+      console.error('DITA Viewer: the render error handler failed', inner);
+    }
+  };
+
   const request = async (): Promise<void> => {
     if (running) {
       again = true;
@@ -37,7 +48,7 @@ export function createRenderLoop(render: () => void, onError: (error: unknown) =
         try {
           render();
         } catch (error) {
-          onError(error);
+          report(error);
         }
       } while (again);
     } finally {

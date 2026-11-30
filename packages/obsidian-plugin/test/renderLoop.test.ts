@@ -86,4 +86,34 @@ describe('render loop', () => {
     await loop.request();
     assert.equal(runs, 2);
   });
+
+  it('survives an error handler that throws, and still runs the trailing render', async () => {
+    let runs = 0;
+    const logged: unknown[][] = [];
+    const original = console.error;
+    console.error = (...args: unknown[]) => void logged.push(args);
+    try {
+      const loop: RenderLoop = createRenderLoop(
+        () => {
+          runs++;
+          if (runs === 1) {
+            void loop.request();
+            throw new Error('boom');
+          }
+        },
+        () => {
+          throw new Error('the pane is gone');
+        },
+      );
+      // Awaited: a rejection here would fail the test through the caller.
+      await loop.request();
+      assert.equal(runs, 2);
+      assert.equal(logged.length, 1);
+      // And the loop is not left marked as running.
+      await loop.request();
+      assert.equal(runs, 3);
+    } finally {
+      console.error = original;
+    }
+  });
 });
