@@ -176,7 +176,7 @@ values is unticked; this one follows DITA-OT (every value of one attribute).
         of them.
   - [x] Publish 0.2.0, which exports the remaining 61 (`src/index.ts`, pinned
         by `test/publicApi.test.ts`).
-  - [x] In the extension: depend on the package (pinned; 0.7.0 now), replace its
+  - [x] In the extension: depend on the package (pinned; 0.8.0 now), replace its
         imports of the copied modules, delete the copies, and adjust its
         build and tests.
 
